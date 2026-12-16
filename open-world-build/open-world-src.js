@@ -125,6 +125,10 @@ import { Peer } from 'peerjs';
   const mp = {
     enabled: urlParams.get('mp') === 'host' || urlParams.get('mp') === 'join',
     isHost: urlParams.get('mp') === 'host',
+    pid: 'p_' + Math.random().toString(36).slice(2, 10),
+    isPublic: urlParams.get('pub') !== '0',
+    slot: urlParams.get('mp') === 'host' ? 0 : 1,
+    roomPlayers: [],
     code: (urlParams.get('code') || '').replace(/\D/g, '').slice(0, 4),
     mode: (urlParams.get('mode') === 'coop' || urlParams.get('mode') === 'free') ? urlParams.get('mode') : 'pvp', // 'pvp' | 'coop' | 'free'
     nick: (urlParams.get('nick') || 'Игрок').trim().slice(0, 16) || 'Игрок',
@@ -1326,14 +1330,82 @@ import { Peer } from 'peerjs';
   const elMpLobbyCode = document.getElementById('mpLobbyCode');
   const elMpLobbyDot = document.getElementById('mpLobbyDot');
   const elMpLobbyStatus = document.getElementById('mpLobbyStatus');
-  const elLobbyHostNick = document.getElementById('lobbyHostNick');
-  const elLobbyGuestNick = document.getElementById('lobbyGuestNick');
-  const elLobbyGuestState = document.getElementById('lobbyGuestState');
-  const elLobbySlotGuest = document.getElementById('lobbySlotGuest');
+  const btnLobbyVis = document.getElementById('btnLobbyVis');
   const lobbyModeBtns = Array.from(document.querySelectorAll('[data-lobby-mode]'));
   const btnLobbyCopy = document.getElementById('btnLobbyCopy');
   const btnLobbyStart = document.getElementById('btnLobbyStart');
   const btnLobbyLeave = document.getElementById('btnLobbyLeave');
+
+  const PEER_COLORS = [
+    { hex: 0xfde047, css: '#fde047' },
+    { hex: 0x38bdf8, css: '#38bdf8' },
+    { hex: 0xf472b6, css: '#f472b6' },
+    { hex: 0x4ade80, css: '#4ade80' }
+  ];
+  const remotePeers = new Map();
+
+  function getOrCreateRemotePeer(pid, nick, slot) {
+    if (!pid) return null;
+    let rp = remotePeers.get(pid);
+    if (rp) {
+      if (nick && nick !== rp.nick) {
+        rp.nick = String(nick).slice(0, 16);
+        updateNameTagSprite(rp.tag, rp.nick, rp.hp, rp.maxHp);
+      }
+      if (typeof slot === 'number') rp.slot = slot;
+      return rp;
+    }
+    const colorEntry = PEER_COLORS[(typeof slot === 'number' ? slot : remotePeers.size + 1) % PEER_COLORS.length];
+    const mesh = createSchreba3D();
+    const tag = makeNameTagSprite(nick || 'Игрок', 100, 100);
+    tag.position.set(0, 3.45, 0);
+    mesh.add(tag);
+    const halo = new THREE.Mesh(
+      new THREE.RingGeometry(1.5, 2.0, 28),
+      new THREE.MeshBasicMaterial({ color: colorEntry.hex, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+    );
+    halo.rotation.x = -Math.PI / 2;
+    halo.position.y = -0.65;
+    mesh.add(halo);
+    const sp = getSpawnForSlot(typeof slot === 'number' ? slot : 1, mp.mode);
+    mesh.position.set(sp.x, sp.y, sp.z);
+    mesh.rotation.y = sp.yaw;
+    mesh.visible = true;
+    scene.add(mesh);
+
+    rp = {
+      pid,
+      nick: String(nick || 'Игрок').slice(0, 16),
+      slot: typeof slot === 'number' ? slot : 1,
+      colorCss: colorEntry.css,
+      mesh,
+      tag,
+      halo,
+      targetPos: new THREE.Vector3(sp.x, sp.y, sp.z),
+      targetYaw: sp.yaw,
+      yaw: sp.yaw,
+      fwd: 0,
+      right: 0,
+      turbo: false,
+      laser: false,
+      shield: false,
+      hp: 100,
+      maxHp: 100,
+      alive: true,
+      hasPos: false
+    };
+    remotePeers.set(pid, rp);
+    return rp;
+  }
+
+  function removeStaleRemotePeers(activePidsSet) {
+    for (const [pid, rp] of remotePeers.entries()) {
+      if (!activePidsSet.has(pid)) {
+        scene.remove(rp.mesh);
+        remotePeers.delete(pid);
+      }
+    }
+  }
 
   const relayState = {
     active: false,
@@ -1345,47 +1417,52 @@ import { Peer } from 'peerjs';
     timer: null
   };
 
-  function isP2pOpen() {
-    return Boolean((mp.evConn && mp.evConn.open) || (mp.moveConn && mp.moveConn.open));
-  }
-
   function isAnyMpConnected() {
-    return Boolean(mp.connected || relayState.connected || isP2pOpen());
+    return Boolean(mp.roomPlayers.length >= 2 || remotePeers.size > 0);
   }
 
   function mpSendMove(payload) {
     relayState.latestMyState = payload;
-    // Prefer direct P2P channel when open (25Hz); Render Cloud Relay syncs automatically as fallback
-    if (mp.moveConn && mp.moveConn.open) {
-      try { mp.moveConn.send(payload); return; } catch (_) {}
-    }
-    if (mp.evConn && mp.evConn.open) {
-      try { mp.evConn.send(payload); } catch (_) {}
-    }
   }
 
   function mpSendEvent(payload) {
-    let sentP2p = false;
-    if (mp.evConn && mp.evConn.open) {
-      try { mp.evConn.send(payload); sentP2p = true; } catch (_) {}
-    } else if (mp.moveConn && mp.moveConn.open) {
-      try { mp.moveConn.send(payload); sentP2p = true; } catch (_) {}
-    }
-    if (!sentP2p && mp.enabled) {
-      relayState.outEvents.push(payload);
-      if (relayState.outEvents.length > 24) relayState.outEvents.shift();
-    }
+    if (!mp.enabled) return;
+    relayState.outEvents.push(payload);
+    if (relayState.outEvents.length > 32) relayState.outEvents.shift();
   }
 
   function modeLabelFor(m) {
-    if (m === 'coop') return 'Босс 3D (Кооператив)';
-    if (m === 'free') return 'Свободный полёт (Вдвоём)';
-    return '1 на 1 (Дуэль PvP)';
+    if (m === 'coop') return 'Босс 3D (Кооп до 4)';
+    if (m === 'free') return 'Свободный полёт (до 4)';
+    return 'PvP (до 4 игроков)';
+  }
+
+  function getSpawnForSlot(slot, mode) {
+    const idx = Math.max(0, Math.min(3, Number(slot) || 0));
+    let x, z, yaw;
+    if (mode === 'coop') {
+      const xs = [-4.5, -1.5, 1.5, 4.5];
+      x = xs[idx];
+      z = 122;
+      yaw = Math.PI;
+    } else {
+      const pts = [
+        { x: -4.2, z: 10, yaw: -Math.PI * 0.5 },
+        { x: 4.2, z: 10, yaw: Math.PI * 0.5 },
+        { x: 0, z: 5.8, yaw: Math.PI },
+        { x: 0, z: 14.2, yaw: 0 }
+      ];
+      x = pts[idx].x;
+      z = pts[idx].z;
+      yaw = pts[idx].yaw;
+    }
+    return { x, y: getGroundHeight(x, z) + 2.2, z, yaw };
   }
 
   function updateMpBannerUI() {
     if (!mp.enabled) return;
-    const connectedNow = isAnyMpConnected();
+    const playerCount = Math.max(1, mp.roomPlayers.length);
+    const connectedNow = playerCount >= 2;
     mp.connected = connectedNow;
     elMpBanner.classList.add('open');
     elQuestCard.style.display = 'none';
@@ -1397,49 +1474,51 @@ import { Peer } from 'peerjs';
     if (elMpLobbyMode) elMpLobbyMode.textContent = modeTitle.toUpperCase();
     if (elMpLobbyCode) elMpLobbyCode.textContent = mp.code;
 
+    if (btnLobbyVis) {
+      btnLobbyVis.textContent = mp.isPublic ? '🌐 Публичное' : '🔒 Частное';
+      btnLobbyVis.disabled = !mp.isHost;
+      btnLobbyVis.style.opacity = mp.isHost ? '1' : '0.78';
+    }
+
     lobbyModeBtns.forEach((btn) => {
       const m = btn.getAttribute('data-lobby-mode');
       btn.classList.toggle('active', m === mp.mode);
       btn.disabled = !mp.isHost;
     });
 
-    if (elLobbyHostNick) {
-      elLobbyHostNick.textContent = mp.isHost ? mp.nick : (connectedNow ? mp.remote.nick : 'Хост #' + mp.code);
-    }
-    if (elLobbyGuestNick) {
-      elLobbyGuestNick.textContent = mp.isHost
-        ? (connectedNow ? mp.remote.nick : 'Ожидание…')
-        : mp.nick;
-    }
-    if (elLobbySlotGuest) {
-      elLobbySlotGuest.classList.toggle('ready', connectedNow || !mp.isHost);
-    }
-    if (elLobbyGuestState) {
-      if (mp.isHost) {
-        elLobbyGuestState.textContent = connectedNow ? 'Подключён ✓' : ('Введите код #' + mp.code);
-        elLobbyGuestState.classList.toggle('wait', !connectedNow);
-      } else {
-        elLobbyGuestState.textContent = connectedNow ? 'Подключён ✓' : 'Подключение…';
-        elLobbyGuestState.classList.toggle('wait', !connectedNow);
+    // Update 4-player lobby roster slots
+    for (let s = 0; s < 4; s++) {
+      const slotEl = document.getElementById('lobbySlot' + s);
+      const roleEl = document.getElementById('lobbyRole' + s);
+      const nickEl = document.getElementById('lobbyNick' + s);
+      const stateEl = document.getElementById('lobbyState' + s);
+      const p = mp.roomPlayers.find((item) => item.slot === s) || (s === mp.slot && mp.roomPlayers.length === 0 ? { pid: mp.pid, nick: mp.nick, isHost: mp.isHost } : null);
+      if (slotEl) slotEl.classList.toggle('ready', Boolean(p));
+      if (roleEl) roleEl.textContent = p && p.isHost ? '👑 Хост' : ('⚡ Игрок ' + (s + 1));
+      if (nickEl) nickEl.textContent = p ? (p.nick + (p.pid === mp.pid ? ' (Вы)' : '')) : 'Свободно';
+      if (stateEl) {
+        stateEl.textContent = p ? 'Готов ✓' : 'Ожидание…';
+        stateEl.classList.toggle('wait', !p);
       }
     }
 
     if (mp.mode === 'pvp') {
-      elMpModeTag.textContent = '1 на 1 • Счёт ' + mp.myKills + ' : ' + mp.remoteKills;
+      elMpModeTag.textContent = 'PvP (' + playerCount + '/4) • Киллы: ' + mp.myKills;
     } else if (mp.mode === 'coop') {
-      elMpModeTag.textContent = 'Кооператив vs Босс';
+      elMpModeTag.textContent = 'Босс 3D (' + playerCount + '/4)';
     } else {
-      elMpModeTag.textContent = 'Свободный мир (2 игрока)';
+      elMpModeTag.textContent = 'Свободный (' + playerCount + '/4)';
     }
 
-    const viaTxt = isP2pOpen() ? 'P2P' : (relayState.connected ? 'Облако' : '');
     const pingTxt = mp.pingMs > 0 ? ' • ' + mp.pingMs + ' мс' : '';
-    const transportTxt = viaTxt ? ' [' + viaTxt + pingTxt + ']' : pingTxt;
+    const visTxt = mp.isPublic ? 'Публичное' : 'Частное';
     let statusStr;
     if (!connectedNow) {
-      statusStr = mp.isHost ? 'Комната #' + mp.code + ' открыта — ждём друга…' : 'Подключение к комнате #' + mp.code + '…';
+      statusStr = mp.isHost
+        ? `${visTxt} лобби #${mp.code} (1/4) — ждём игроков…`
+        : `Подключение к комнате #${mp.code}…`;
     } else {
-      statusStr = 'Подключено: ' + mp.remote.nick + transportTxt;
+      statusStr = `${visTxt} • Игроков: ${playerCount}/4${pingTxt}`;
     }
     elMpStatusText.textContent = statusStr;
     if (elMpLobbyStatus) elMpLobbyStatus.textContent = statusStr;
@@ -1449,12 +1528,12 @@ import { Peer } from 'peerjs';
         btnLobbyStart.style.display = '';
         btnLobbyStart.disabled = !connectedNow;
         btnLobbyStart.classList.toggle('locked', !connectedNow);
-        btnLobbyStart.textContent = connectedNow ? 'Начать матч ▶' : 'Ждём друга…';
+        btnLobbyStart.textContent = connectedNow ? `Начать матч (${playerCount}/4) ▶` : `Ждём игроков (1/4)…`;
       } else {
         btnLobbyStart.style.display = '';
         btnLobbyStart.disabled = true;
         btnLobbyStart.classList.add('locked');
-        btnLobbyStart.textContent = connectedNow ? 'Ждём старт хоста…' : 'Подключение…';
+        btnLobbyStart.textContent = connectedNow ? `Ждём старт хоста (${playerCount}/4)…` : 'Подключение…';
       }
     }
     if (elMpLobby) {
@@ -1462,49 +1541,25 @@ import { Peer } from 'peerjs';
     }
   }
 
-  // Spawn BOTH players close together (4-5m apart) in direct line of sight on flat ground!
+  // Spawn all 2-4 players close together in direct line of sight on flat ground!
   function applyMultiplayerSpawn() {
     if (!mp.enabled) return;
-    let sx, sz, yaw, rx, rz, ryaw;
+    const sp = getSpawnForSlot(mp.slot, mp.mode);
     if (mp.mode === 'coop') {
-      // Side by side in front of 3D Boss Zvorochiv (4.4m apart)
-      sx = mp.isHost ? -2.2 : 2.2;
-      sz = 122;
-      yaw = Math.PI;
-      rx = mp.isHost ? 2.2 : -2.2;
-      rz = 122;
-      ryaw = Math.PI;
       bossBattle.maxHp = 1400;
       bossBattle.hp = 1400;
       bossBattle.active = mp.matchStarted;
       elBossHud.classList.toggle('open', mp.matchStarted);
     } else {
-      // Facing each other on flat open Central Plaza (5m apart, clear direct line of sight)
-      sx = mp.isHost ? -2.5 : 2.5;
-      sz = 10;
-      yaw = mp.isHost ? -Math.PI * 0.5 : Math.PI * 0.5;
-      rx = mp.isHost ? 2.5 : -2.5;
-      rz = 10;
-      ryaw = mp.isHost ? Math.PI * 0.5 : -Math.PI * 0.5;
       bossBattle.active = false;
       elBossHud.classList.remove('open');
     }
-    const sy = getGroundHeight(sx, sz) + 2.2;
-    const ry = getGroundHeight(rx, rz) + 2.2;
-    player.pos.set(sx, sy, sz);
-    player.yaw = yaw;
-    camState.yaw = yaw;
+    player.pos.set(sp.x, sp.y, sp.z);
+    player.yaw = sp.yaw;
+    camState.yaw = sp.yaw;
     player.vel.set(0, 0, 0);
     player.hp = player.maxHp;
     player.shield = 0;
-
-    mp.remote.targetPos.set(rx, ry, rz);
-    mp.remote.targetYaw = ryaw;
-    mp.remote.yaw = ryaw;
-    if (!mp.remote.hasPos) {
-      remoteHero3D.position.set(rx, ry, rz);
-      remoteHero3D.rotation.y = ryaw;
-    }
   }
 
   function buildMyMovePacket() {
@@ -1530,29 +1585,27 @@ import { Peer } from 'peerjs';
   }
 
   function sendInitialPositionNow() {
-    const pkt = buildMyMovePacket();
-    relayState.latestMyState = pkt;
-    mpSendEvent(pkt);
+    relayState.latestMyState = buildMyMovePacket();
   }
 
   function startMultiplayerMatch(fromRemote) {
     mp.matchStarted = true;
-    mp.remote.hasPos = false;
     applyMultiplayerSpawn();
     if (mp.mode === 'coop') {
       bossBattle.active = true;
       elBossHud.classList.add('open');
     }
-    remoteHero3D.visible = isAnyMpConnected();
-    updateNameTagSprite(remoteTag, mp.remote.nick, mp.remote.hp, mp.remote.maxHp);
+    for (const rp of remotePeers.values()) {
+      rp.hasPos = false;
+      rp.mesh.visible = true;
+    }
     updateMpBannerUI();
     sendInitialPositionNow();
     if (!fromRemote && mp.isHost) {
-      mpSendEvent({ t: 'startMatch', mode: mp.mode });
       fetch(MP_RELAY_API + '/api/room/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: mp.code, mode: mp.mode })
+        body: JSON.stringify({ code: mp.code, pid: mp.pid, mode: mp.mode })
       }).catch(() => {});
     }
     playSfx('ring');
@@ -1560,102 +1613,45 @@ import { Peer } from 'peerjs';
       mp.mode === 'coop'
         ? 'Кооперативный бой против 3D Босса Зворочива начался!'
         : mp.mode === 'free'
-          ? 'Свободный 3D-полёт вдвоём начался!'
-          : 'Матч 1 на 1 начался!'
+          ? 'Свободный 3D-полёт начался!'
+          : 'Матч PvP начался!'
     );
+  }
+
+  function applyRemotePeerState(pid, data) {
+    if (!pid || !data) return;
+    const rp = getOrCreateRemotePeer(pid, data.nick, data.slot);
+    if (!rp) return;
+    const groundSafeY = Math.max(getGroundHeight(data.x || 0, data.z || 0) + 1.65, Number(data.y) || 2.2);
+    rp.targetPos.set(Number(data.x) || 0, groundSafeY, Number(data.z) || 0);
+    rp.targetYaw = Number(data.yaw) || 0;
+    if (!rp.hasPos) {
+      rp.hasPos = true;
+      rp.mesh.position.copy(rp.targetPos);
+      rp.yaw = rp.targetYaw;
+      rp.mesh.rotation.y = rp.yaw;
+    }
+    rp.fwd = data.f || 0;
+    rp.right = data.r || 0;
+    rp.turbo = !!data.tb;
+    rp.laser = !!data.ls;
+    rp.shield = !!data.sh;
+    if (typeof data.hp === 'number') rp.hp = data.hp;
+    if (typeof data.maxHp === 'number') rp.maxHp = data.maxHp;
+    rp.mesh.visible = rp.alive;
+
+    if (!mp.isHost && mp.mode === 'coop' && data.isHost && typeof data.bhp === 'number') {
+      boss3D.position.set(data.bx, data.by, data.bz);
+      bossBattle.hp = data.bhp;
+      bossBattle.maxHp = data.bmax || 1400;
+      bossBattle.phase = data.bph || 1;
+      bossBattle.active = mp.matchStarted && bossBattle.hp > 0;
+      elBossHud.classList.toggle('open', bossBattle.active);
+    }
   }
 
   function handleMpPacket(data) {
     if (!data || typeof data !== 'object') return;
-    if (data.t === 'ping') {
-      mpSendEvent({ t: 'pong', ts: data.ts });
-      return;
-    }
-    if (data.t === 'pong') {
-      if (typeof data.ts === 'number') {
-        mp.pingMs = Math.max(1, Math.min(999, Math.round(performance.now() - data.ts)));
-        updateMpBannerUI();
-      }
-      return;
-    }
-    if (data.t === 'mode') {
-      if (!mp.isHost && (data.mode === 'coop' || data.mode === 'pvp' || data.mode === 'free')) {
-        mp.mode = data.mode;
-        applyMultiplayerSpawn();
-        updateMpBannerUI();
-        showToast('Хост выбрал режим: ' + modeLabelFor(mp.mode));
-      }
-      return;
-    }
-    if (data.t === 'mv') {
-      const groundSafeY = Math.max(getGroundHeight(data.x || 0, data.z || 0) + 1.65, Number(data.y) || 2.2);
-      mp.remote.targetPos.set(Number(data.x) || 0, groundSafeY, Number(data.z) || 0);
-      mp.remote.targetYaw = Number(data.yaw) || 0;
-      if (!mp.remote.hasPos) {
-        mp.remote.hasPos = true;
-        remoteHero3D.position.copy(mp.remote.targetPos);
-        mp.remote.yaw = mp.remote.targetYaw;
-        remoteHero3D.rotation.y = mp.remote.yaw;
-      }
-      mp.remote.fwd = data.f || 0;
-      mp.remote.right = data.r || 0;
-      mp.remote.turbo = !!data.tb;
-      mp.remote.laser = !!data.ls;
-      mp.remote.shield = !!data.sh;
-      if (typeof data.hp === 'number') mp.remote.hp = data.hp;
-      if (typeof data.maxHp === 'number') mp.remote.maxHp = data.maxHp;
-      remoteHero3D.visible = mp.remote.alive;
-      if (!mp.isHost && mp.mode === 'coop' && typeof data.bhp === 'number') {
-        boss3D.position.set(data.bx, data.by, data.bz);
-        bossBattle.hp = data.bhp;
-        bossBattle.maxHp = data.bmax || 1400;
-        bossBattle.phase = data.bph || 1;
-        bossBattle.active = mp.matchStarted && bossBattle.hp > 0;
-        elBossHud.classList.toggle('open', bossBattle.active);
-      }
-      return;
-    }
-    if (data.t === 'hello') {
-      mp.remote.nick = String(data.nick || 'Друг').slice(0, 16);
-      if (!mp.isHost && (data.mode === 'coop' || data.mode === 'pvp' || data.mode === 'free')) {
-        mp.mode = data.mode;
-        applyMultiplayerSpawn();
-      }
-      mp.connected = true;
-      remoteHero3D.visible = true;
-      updateNameTagSprite(remoteTag, mp.remote.nick, mp.remote.hp, mp.remote.maxHp);
-      updateMpBannerUI();
-      mpSendEvent({ t: 'helloAck', nick: mp.nick, mode: mp.mode, started: mp.matchStarted });
-      sendInitialPositionNow();
-      if (!mp.helloAck) {
-        mp.helloAck = true;
-        showToast('Игрок ' + mp.remote.nick + ' подключился!');
-        playSfx('ring');
-      }
-      return;
-    }
-    if (data.t === 'helloAck') {
-      mp.remote.nick = String(data.nick || 'Друг').slice(0, 16);
-      if (!mp.isHost && (data.mode === 'coop' || data.mode === 'pvp' || data.mode === 'free')) {
-        mp.mode = data.mode;
-        applyMultiplayerSpawn();
-      }
-      mp.connected = true;
-      mp.helloAck = true;
-      remoteHero3D.visible = true;
-      updateNameTagSprite(remoteTag, mp.remote.nick, mp.remote.hp, mp.remote.maxHp);
-      updateMpBannerUI();
-      sendInitialPositionNow();
-      if (!mp.isHost && data.started && !mp.matchStarted) {
-        startMultiplayerMatch(true);
-      }
-      return;
-    }
-    if (data.t === 'startMatch') {
-      if (data.mode === 'coop' || data.mode === 'pvp' || data.mode === 'free') mp.mode = data.mode;
-      if (!mp.matchStarted) startMultiplayerMatch(true);
-      return;
-    }
     if (data.t === 'shot') {
       const m = createCupMesh3D(false);
       m.position.set(data.x, data.y, data.z);
@@ -1664,6 +1660,7 @@ import { Peer } from 'peerjs';
       return;
     }
     if (data.t === 'hitPlayer' && mp.mode === 'pvp' && mp.matchStarted && mp.respawnT <= 0) {
+      if (data.targetPid && data.targetPid !== mp.pid) return;
       let dmg = Math.max(1, Number(data.dmg) || 15);
       if (player.shield > 0) {
         const abs = Math.min(player.shield, dmg);
@@ -1678,26 +1675,34 @@ import { Peer } from 'peerjs';
         mp.remoteKills += 1;
         mp.respawnT = 3.0;
         updateMpBannerUI();
-        mpSendEvent({ t: 'killed' });
-        showToast('Вас победил ' + mp.remote.nick + '! Возрождение через 3 сек…');
+        mpSendEvent({ t: 'killed', killerPid: data.fromPid || '' });
+        showToast('Вас победил ' + (data.fromNick || 'соперник') + '! Возрождение через 3 сек…');
       }
       return;
     }
     if (data.t === 'killed') {
-      mp.myKills += 1;
-      mp.remote.alive = false;
-      remoteHero3D.visible = false;
+      if (!data.killerPid || data.killerPid === mp.pid) {
+        mp.myKills += 1;
+        playSfx('win');
+        showToast('Победа над ' + (data.fromNick || 'игроком') + '! Киллы: ' + mp.myKills);
+      }
+      const rp = data.fromPid ? remotePeers.get(data.fromPid) : null;
+      if (rp) {
+        rp.alive = false;
+        rp.mesh.visible = false;
+      }
       updateMpBannerUI();
-      playSfx('win');
-      showToast('Победа в стычке! Счёт ' + mp.myKills + ' : ' + mp.remoteKills);
       return;
     }
     if (data.t === 'respawn') {
-      mp.remote.alive = true;
-      mp.remote.hp = 100;
-      mp.remote.targetPos.set(data.x, data.y, data.z);
-      remoteHero3D.position.set(data.x, data.y, data.z);
-      remoteHero3D.visible = true;
+      const rp = data.fromPid ? remotePeers.get(data.fromPid) : null;
+      if (rp) {
+        rp.alive = true;
+        rp.hp = 100;
+        rp.targetPos.set(data.x, data.y, data.z);
+        rp.mesh.position.set(data.x, data.y, data.z);
+        rp.mesh.visible = true;
+      }
       return;
     }
     if (data.t === 'bossDmg' && mp.isHost && mp.mode === 'coop' && bossBattle.active) {
@@ -1736,35 +1741,43 @@ import { Peer } from 'peerjs';
 
   async function startCloudRelay() {
     relayState.active = true;
-    const role = mp.isHost ? 'host' : 'guest';
     const endpoint = mp.isHost ? '/api/room/create' : '/api/room/join';
     try {
       const res = await fetch(MP_RELAY_API + endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: mp.code, nick: mp.nick, mode: mp.mode })
+        body: JSON.stringify({
+          code: mp.code,
+          pid: mp.pid,
+          nick: mp.nick,
+          mode: mp.mode,
+          isPublic: mp.isPublic
+        })
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (data && data.room) {
-          if (!mp.isHost && data.room.mode) {
-            mp.mode = data.room.mode;
-            applyMultiplayerSpawn();
-          }
-          if (!mp.isHost && data.room.hostNick) {
-            mp.remote.nick = data.room.hostNick;
-            updateNameTagSprite(remoteTag, mp.remote.nick, mp.remote.hp, mp.remote.maxHp);
-          }
-          updateMpBannerUI();
-        }
+      const data = await res.json();
+      if (!res.ok) {
+        const msg = (data && data.error) || ('Комната #' + mp.code + ' недоступна');
+        if (elMpLobbyStatus) elMpLobbyStatus.textContent = msg;
+        showToast(msg);
+        return;
       }
-    } catch (_) {}
+      if (typeof data.slot === 'number') mp.slot = data.slot;
+      if (data.room) {
+        mp.roomPlayers = data.room.players || [];
+        mp.isHost = data.room.hostPid === mp.pid;
+        mp.isPublic = !!data.room.isPublic;
+        if (data.room.mode) mp.mode = data.room.mode;
+        applyMultiplayerSpawn();
+        if (data.room.started && !mp.matchStarted) startMultiplayerMatch(true);
+        updateMpBannerUI();
+      }
+    } catch (_) {
+      if (elMpLobbyStatus) elMpLobbyStatus.textContent = 'Сервер просыпается… Повторяем подключение…';
+    }
 
     const tickRelay = async () => {
       if (!relayState.active || relayState.inFlight) return;
-      // If direct PeerJS P2P is connected during gameplay, poll relay slowly (1.5s) just as backup;
-      // otherwise poll rapidly (~100ms in game, ~600ms in lobby) for crisp real-time sync!
-      const interval = isP2pOpen() && mp.matchStarted ? 1500 : (mp.matchStarted ? 95 : 550);
+      const interval = mp.matchStarted ? 100 : 500;
       const now = performance.now();
       if (now - relayState.lastSyncMs < interval) return;
       relayState.lastSyncMs = now;
@@ -1776,36 +1789,49 @@ import { Peer } from 'peerjs';
         const res = await fetch(MP_RELAY_API + '/api/room/sync', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ code: mp.code, role, nick: mp.nick, state: stateToSend, events: outEv })
+          body: JSON.stringify({
+            code: mp.code,
+            pid: mp.pid,
+            nick: mp.nick,
+            state: stateToSend,
+            events: outEv
+          })
         });
         if (res.ok) {
           const data = await res.json();
-          const rtt = Math.max(1, Math.min(999, Math.round(performance.now() - t0)));
-          if (!isP2pOpen()) mp.pingMs = rtt;
-          const wasConn = relayState.connected;
-          relayState.connected = !!data.peerConnected;
+          mp.pingMs = Math.max(1, Math.min(999, Math.round(performance.now() - t0)));
           if (data.room) {
-            const peerNick = mp.isHost ? data.room.guestNick : data.room.hostNick;
-            if (peerNick && peerNick !== mp.remote.nick) {
-              mp.remote.nick = peerNick;
-              updateNameTagSprite(remoteTag, mp.remote.nick, mp.remote.hp, mp.remote.maxHp);
-            }
+            const prevCount = mp.roomPlayers.length;
+            mp.roomPlayers = data.room.players || [];
+            mp.isHost = data.room.hostPid === mp.pid;
+            mp.isPublic = !!data.room.isPublic;
+            const meEntry = mp.roomPlayers.find((p) => p.pid === mp.pid);
+            if (meEntry) mp.slot = meEntry.slot;
             if (!mp.isHost && data.room.mode && data.room.mode !== mp.mode) {
               mp.mode = data.room.mode;
               applyMultiplayerSpawn();
+              showToast('Хост выбрал режим: ' + modeLabelFor(mp.mode));
             }
+            if (mp.roomPlayers.length > prevCount && prevCount > 0) {
+              playSfx('ring');
+              showToast('Новый игрок вошёл в лобби (' + mp.roomPlayers.length + '/4)!');
+            }
+            const activeOtherPids = new Set();
+            for (const p of mp.roomPlayers) {
+              if (p.pid !== mp.pid) {
+                activeOtherPids.add(p.pid);
+                getOrCreateRemotePeer(p.pid, p.nick, p.slot);
+              }
+            }
+            removeStaleRemotePeers(activeOtherPids);
             if (!mp.isHost && data.room.started && !mp.matchStarted) {
               startMultiplayerMatch(true);
             }
           }
-          if (relayState.connected && !wasConn && !mp.helloAck) {
-            mp.helloAck = true;
-            remoteHero3D.visible = true;
-            showToast('Игрок ' + mp.remote.nick + ' подключился!');
-            playSfx('ring');
-          }
-          if (relayState.connected && !isP2pOpen() && data.peerState) {
-            handleMpPacket(data.peerState);
+          if (data.peerStates && typeof data.peerStates === 'object') {
+            for (const [otherPid, st] of Object.entries(data.peerStates)) {
+              if (otherPid !== mp.pid) applyRemotePeerState(otherPid, st);
+            }
           }
           if (Array.isArray(data.peerEvents)) {
             for (const ev of data.peerEvents) handleMpPacket(ev);
@@ -1818,7 +1844,7 @@ import { Peer } from 'peerjs';
       }
     };
 
-    relayState.timer = setInterval(tickRelay, 90);
+    relayState.timer = setInterval(tickRelay, 95);
     tickRelay();
   }
 
@@ -1830,6 +1856,21 @@ import { Peer } from 'peerjs';
     if (btnMpCopy) btnMpCopy.addEventListener('click', copyRoomCode);
     if (btnLobbyCopy) btnLobbyCopy.addEventListener('click', copyRoomCode);
 
+    // Host Public/Private toggle inside Lobby
+    if (btnLobbyVis) {
+      btnLobbyVis.addEventListener('click', () => {
+        if (!mp.isHost) return;
+        mp.isPublic = !mp.isPublic;
+        updateMpBannerUI();
+        fetch(MP_RELAY_API + '/api/room/visibility', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: mp.code, pid: mp.pid, isPublic: mp.isPublic })
+        }).catch(() => {});
+        showToast(mp.isPublic ? 'Лобби теперь публичное (видно всем)' : 'Лобби теперь частное (только по коду)');
+      });
+    }
+
     // Host live mode switcher inside Lobby
     lobbyModeBtns.forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1839,11 +1880,10 @@ import { Peer } from 'peerjs';
         mp.mode = m;
         applyMultiplayerSpawn();
         updateMpBannerUI();
-        mpSendEvent({ t: 'mode', mode: m });
         fetch(MP_RELAY_API + '/api/room/mode', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ code: mp.code, mode: m })
+          body: JSON.stringify({ code: mp.code, pid: mp.pid, mode: m })
         }).catch(() => {});
       });
     });
@@ -1857,94 +1897,11 @@ import { Peer } from 'peerjs';
       btnLobbyLeave.addEventListener('click', () => {
         relayState.active = false;
         if (relayState.timer) clearInterval(relayState.timer);
-        if (mp.peer) { try { mp.peer.destroy(); } catch (_) {} }
         window.location.href = './schreba-game.html#rooms';
       });
     }
 
-    // 1. Start Render Cloud Relay immediately (100% reliable on 4G/5G/iPhone/Android/Web)
     startCloudRelay();
-
-    // 2. Also start direct PeerJS P2P in parallel for ultra-low latency when NAT allows
-    const peerCfg = {
-      debug: 1,
-      config: {
-        iceServers: [
-          { urls: 'stun:stun.l.google.com:19302' },
-          { urls: 'stun:stun1.l.google.com:19302' },
-          { urls: 'stun:stun2.l.google.com:19302' }
-        ]
-      }
-    };
-
-    const roomPeerId = 'schreba-openworld-3d-v2-' + mp.code;
-    const peer = mp.isHost ? new Peer(roomPeerId, peerCfg) : new Peer(undefined, peerCfg);
-    mp.peer = peer;
-
-    function onChannelOpen(conn, isMove) {
-      mp.connected = true;
-      updateMpBannerUI();
-      if (!isMove) {
-        mpSendEvent({ t: 'hello', nick: mp.nick, mode: mp.mode });
-        sendInitialPositionNow();
-        mpSendEvent({ t: 'ping', ts: performance.now() });
-        if (!mp.isHost && !mp.moveConn && mp.peer && !mp.peer.destroyed) {
-          try {
-            const cMove = mp.peer.connect(roomPeerId, { label: 'move', reliable: false, serialization: 'json' });
-            attachConn(cMove);
-          } catch (_) {}
-        }
-      }
-    }
-
-    function attachConn(conn) {
-      const isMove = conn.label === 'move';
-      if (isMove) mp.moveConn = conn;
-      else mp.evConn = conn;
-
-      if (conn.open) {
-        onChannelOpen(conn, isMove);
-      } else {
-        conn.on('open', () => onChannelOpen(conn, isMove));
-      }
-      conn.on('data', handleMpPacket);
-      conn.on('close', () => {
-        if (isMove) mp.moveConn = null;
-        else mp.evConn = null;
-        if (!isAnyMpConnected()) {
-          mp.connected = false;
-          mp.helloAck = false;
-          mp.pingMs = 0;
-          remoteHero3D.visible = false;
-          updateMpBannerUI();
-          showToast('Второй игрок отключился');
-        }
-      });
-    }
-
-    peer.on('open', () => {
-      if (mp.isHost) {
-        updateMpBannerUI();
-      } else {
-        const cEv = peer.connect(roomPeerId, { label: 'events', reliable: true, serialization: 'json' });
-        attachConn(cEv);
-      }
-    });
-
-    peer.on('connection', (conn) => {
-      attachConn(conn);
-    });
-
-    peer.on('disconnected', () => {
-      if (!peer.destroyed) {
-        try { peer.reconnect(); } catch (_) {}
-      }
-    });
-
-    peer.on('error', () => {
-      // Cloud Relay keeps room working even if PeerJS signaling/NAT fails!
-      updateMpBannerUI();
-    });
   }
 
   let toastTimer = null;
@@ -2381,17 +2338,20 @@ import { Peer } from 'peerjs';
       rctx.stroke();
     }
 
-    // Remote multiplayer player cyan dot
-    if (mp.enabled && mp.connected && mp.remote.alive) {
-      const rpx = cx + remoteHero3D.position.x * scale;
-      const rpy = cy + remoteHero3D.position.z * scale;
-      rctx.fillStyle = '#38bdf8';
-      rctx.beginPath();
-      rctx.arc(rpx, rpy, 5.5, 0, Math.PI * 2);
-      rctx.fill();
-      rctx.strokeStyle = '#ffffff';
-      rctx.lineWidth = 1.5;
-      rctx.stroke();
+    // Remote multiplayer players dots on radar
+    if (mp.enabled && mp.connected) {
+      for (const rp of remotePeers.values()) {
+        if (!rp.alive || !rp.mesh.visible) continue;
+        const rpx = cx + rp.mesh.position.x * scale;
+        const rpy = cy + rp.mesh.position.z * scale;
+        rctx.fillStyle = rp.colorCss || '#38bdf8';
+        rctx.beginPath();
+        rctx.arc(rpx, rpy, 5.2, 0, Math.PI * 2);
+        rctx.fill();
+        rctx.strokeStyle = '#ffffff';
+        rctx.lineWidth = 1.5;
+        rctx.stroke();
+      }
     }
 
     // Player triangle
@@ -2537,13 +2497,16 @@ import { Peer } from 'peerjs';
             else damageBoss3D(24);
           }
         }
-        // PvP Eye Laser hit on remote player
-        if (mp.enabled && mp.connected && mp.mode === 'pvp' && mp.remote.alive) {
-          const toR = remoteHero3D.position.clone().sub(player.pos);
+        // PvP Eye Laser hit on any remote player (up to 4 players)
+        if (mp.enabled && mp.connected && mp.mode === 'pvp') {
           const fwd = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
-          if (toR.length() < 52 && toR.clone().setY(0).normalize().dot(fwd) > 0.72) {
-            mpSendEvent({ t: 'hitPlayer', dmg: 14 });
-            playSfx('hit');
+          for (const rp of remotePeers.values()) {
+            if (!rp.alive || !rp.mesh.visible) continue;
+            const toR = rp.mesh.position.clone().sub(player.pos);
+            if (toR.length() < 52 && toR.clone().setY(0).normalize().dot(fwd) > 0.72) {
+              mpSendEvent({ t: 'hitPlayer', targetPid: rp.pid, dmg: 14 });
+              playSfx('hit');
+            }
           }
         }
         // Also shatter nearby totems in laser path
@@ -2660,12 +2623,16 @@ import { Peer } from 'peerjs';
           remove = true;
         }
       }
-      // Hit Remote Player in PvP 1v1
-      if (!remove && mp.enabled && mp.connected && mp.mode === 'pvp' && mp.remote.alive) {
-        if (s.mesh.position.distanceTo(remoteHero3D.position) < 3.0) {
-          mpSendEvent({ t: 'hitPlayer', dmg: 18 });
-          playSfx('hit');
-          remove = true;
+      // Hit any Remote Player in PvP (up to 4 players)
+      if (!remove && mp.enabled && mp.connected && mp.mode === 'pvp') {
+        for (const rp of remotePeers.values()) {
+          if (!rp.alive || !rp.mesh.visible) continue;
+          if (s.mesh.position.distanceTo(rp.mesh.position) < 3.0) {
+            mpSendEvent({ t: 'hitPlayer', targetPid: rp.pid, dmg: 18 });
+            playSfx('hit');
+            remove = true;
+            break;
+          }
         }
       }
 
@@ -2850,24 +2817,27 @@ import { Peer } from 'peerjs';
           mpSendMove(pkt);
         }
 
-        // Smooth interpolation (lerp) for remote 3D player
+        // Smooth interpolation (lerp) for all remote 3D players (up to 3 peers = 4 players total)
         const lk = 1 - Math.exp(-16 * dt);
-        remoteHero3D.position.lerp(mp.remote.targetPos, lk);
-        let yDiff = mp.remote.targetYaw - mp.remote.yaw;
-        while (yDiff > Math.PI) yDiff -= Math.PI * 2;
-        while (yDiff < -Math.PI) yDiff += Math.PI * 2;
-        mp.remote.yaw += yDiff * lk;
-        remoteHero3D.rotation.y = mp.remote.yaw;
-        remoteHero3D.rotation.z = -mp.remote.right * 0.16;
-        remoteHero3D.rotation.x = mp.remote.fwd * 0.1;
-        const ru = remoteHero3D.userData;
-        ru.shieldDome.visible = mp.remote.shield;
-        ru.laserGroup.visible = mp.remote.laser;
-        ru.glassesMat.emissive.setHex(mp.remote.laser ? 0xff1133 : 0x000000);
-        ru.glassesMat.emissiveIntensity = mp.remote.laser ? 2.5 : 0;
-        const rFlame = (mp.remote.turbo ? 1.7 : 0.95) + Math.sin(elapsed * 36) * 0.15;
-        ru.flames.forEach((f) => f.scale.set(1, rFlame, 1));
-        updateNameTagSprite(remoteTag, mp.remote.nick, mp.remote.hp, mp.remote.maxHp);
+        for (const rp of remotePeers.values()) {
+          if (!rp.alive || !rp.mesh.visible) continue;
+          rp.mesh.position.lerp(rp.targetPos, lk);
+          let yDiff = rp.targetYaw - rp.yaw;
+          while (yDiff > Math.PI) yDiff -= Math.PI * 2;
+          while (yDiff < -Math.PI) yDiff += Math.PI * 2;
+          rp.yaw += yDiff * lk;
+          rp.mesh.rotation.y = rp.yaw;
+          rp.mesh.rotation.z = -rp.right * 0.16;
+          rp.mesh.rotation.x = rp.fwd * 0.1;
+          const ru = rp.mesh.userData;
+          ru.shieldDome.visible = rp.shield;
+          ru.laserGroup.visible = rp.laser;
+          ru.glassesMat.emissive.setHex(rp.laser ? 0xff1133 : 0x000000);
+          ru.glassesMat.emissiveIntensity = rp.laser ? 2.5 : 0;
+          const rFlame = (rp.turbo ? 1.7 : 0.95) + Math.sin(elapsed * 36) * 0.15;
+          ru.flames.forEach((f) => f.scale.set(1, rFlame, 1));
+          updateNameTagSprite(rp.tag, rp.nick, rp.hp, rp.maxHp);
+        }
       }
 
       for (let i = remoteShots.length - 1; i >= 0; i--) {

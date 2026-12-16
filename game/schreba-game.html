@@ -278,39 +278,63 @@
       </div>
 
       <div class="sg-rooms-sec">
-        <div class="sg-rooms-label">Режим игры</div>
+        <div class="sg-rooms-label">Режим игры (выбирает хост)</div>
         <div class="sg-rooms-modes">
           <button type="button" class="sg-mode-opt active" id="roomModePvp" data-room-mode="pvp">
-            <span>1 на 1</span>
-            <small>Дуэль PvP</small>
+            <span>PvP (до 4)</span>
+            <small>Все против всех</small>
           </button>
           <button type="button" class="sg-mode-opt" id="roomModeCoop" data-room-mode="coop">
             <span>Босс 3D</span>
-            <small>Кооператив</small>
+            <small>Кооп до 4</small>
           </button>
           <button type="button" class="sg-mode-opt" id="roomModeFree" data-room-mode="free">
             <span>Свободный</span>
-            <small>Полёт вдвоём</small>
+            <small>Полёт до 4</small>
           </button>
         </div>
       </div>
 
       <div class="sg-rooms-sec">
-        <button id="btnCreateRoom" type="button" class="sg-btn sg-btn-primary sg-rooms-btn" style="width:100%">Создать комнату</button>
+        <div class="sg-rooms-label">Тип лобби (до 4 игроков)</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <button type="button" class="sg-mode-opt active" id="roomVisPublic" style="min-height:46px">
+            <span>🌐 Публичное</span>
+            <small>Видно всем в списке</small>
+          </button>
+          <button type="button" class="sg-mode-opt" id="roomVisPrivate" style="min-height:46px">
+            <span>🔒 Частное</span>
+            <small>Вход только по коду</small>
+          </button>
+        </div>
+      </div>
+
+      <div class="sg-rooms-sec">
+        <button id="btnCreateRoom" type="button" class="sg-btn sg-btn-primary sg-rooms-btn" style="width:100%">Создать лобби (до 4 игроков)</button>
         <div id="roomCodeBox" class="sg-code-box">
-          <div style="font-size:12px;color:#e9d5ff;font-weight:700">4-значный код комнаты (отправьте другу):</div>
+          <div style="font-size:12px;color:#e9d5ff;font-weight:700">4-значный код комнаты:</div>
           <div id="roomCodeValue" class="sg-code-digits">0000</div>
           <div class="sg-rooms-row">
             <button id="btnCopyRoomCode" type="button" class="sg-btn sg-rooms-btn">Копировать код</button>
-            <button id="btnStartHostRoom" type="button" class="sg-btn sg-btn-primary sg-rooms-btn">Войти в 3D →</button>
+            <button id="btnStartHostRoom" type="button" class="sg-btn sg-btn-primary sg-rooms-btn">Открыть лобби →</button>
           </div>
         </div>
       </div>
 
       <div class="sg-rooms-divider"></div>
 
+      <div class="sg-rooms-sec">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+          <div class="sg-rooms-label" style="margin:0">🌐 Публичные комнаты</div>
+          <button id="btnRefreshPublicRooms" type="button" class="sg-btn" style="padding:5px 10px;min-height:30px;font-size:11.5px">↻ Обновить</button>
+        </div>
+        <div id="publicRoomsList" style="max-height:160px;overflow-y:auto;-webkit-overflow-scrolling:touch"></div>
+      </div>
+
+      <div class="sg-rooms-divider"></div>
+
       <div class="sg-rooms-sec" style="margin-bottom:0">
-        <div class="sg-rooms-label">Присоединиться к другу</div>
+        <div class="sg-rooms-label">🔒 Войти в частную комнату по коду</div>
         <div class="sg-rooms-row">
           <input id="roomJoinCode" class="sg-input" type="text" inputmode="numeric" maxlength="4" placeholder="Код (4 цифры)" />
           <button id="btnJoinRoom" type="button" class="sg-btn sg-btn-primary sg-rooms-btn" style="flex:0 0 auto;padding:0 18px">Войти по коду</button>
@@ -9320,6 +9344,8 @@
       const roomModePvp = document.getElementById('roomModePvp');
       const roomModeCoop = document.getElementById('roomModeCoop');
       const roomModeFree = document.getElementById('roomModeFree');
+      const roomVisPublic = document.getElementById('roomVisPublic');
+      const roomVisPrivate = document.getElementById('roomVisPrivate');
       const btnCreateRoom = document.getElementById('btnCreateRoom');
       const roomCodeBox = document.getElementById('roomCodeBox');
       const roomCodeValue = document.getElementById('roomCodeValue');
@@ -9327,15 +9353,71 @@
       const btnStartHostRoom = document.getElementById('btnStartHostRoom');
       const roomJoinCode = document.getElementById('roomJoinCode');
       const btnJoinRoom = document.getElementById('btnJoinRoom');
+      const btnRefreshPublicRooms = document.getElementById('btnRefreshPublicRooms');
+      const publicRoomsList = document.getElementById('publicRoomsList');
       const roomsCloseBtn = document.getElementById('roomsCloseBtn');
 
+      const ROOMS_API_BASE = 'https://schreba-game-m27u.onrender.com';
       let selectedRoomMode = 'pvp';
+      let selectedRoomPublic = true;
       let generatedRoomCode = '';
+
+      function roomModeLabel(m) {
+        if (m === 'coop') return 'Босс 3D';
+        if (m === 'free') return 'Свободный';
+        return 'PvP 4 игрока';
+      }
+
+      async function loadPublicRooms() {
+        if (!publicRoomsList) return;
+        publicRoomsList.innerHTML = '<div style="font-size:12px;color:#c4b5fd;padding:8px 0;text-align:center">Поиск открытых комнат…</div>';
+        try {
+          const res = await fetch(ROOMS_API_BASE + '/api/room/public');
+          const data = await res.json();
+          const rooms = (data && Array.isArray(data.rooms)) ? data.rooms : [];
+          if (!rooms.length) {
+            publicRoomsList.innerHTML = '<div style="font-size:12px;color:#a78bfa;padding:10px 6px;text-align:center">Пока нет открытых публичных комнат. Создайте свою выше!</div>';
+            return;
+          }
+          publicRoomsList.innerHTML = '';
+          for (const rm of rooms) {
+            const row = document.createElement('div');
+            row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 10px;border-radius:11px;background:rgba(255,255,255,0.06);border:1px solid rgba(192,132,252,0.28);margin-bottom:6px';
+            const left = document.createElement('div');
+            left.style.cssText = 'min-width:0;flex:1';
+            const title = document.createElement('div');
+            title.style.cssText = 'font-size:13px;font-weight:800;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+            title.textContent = `#${rm.code} · ${rm.hostNick || 'Хост'}`;
+            const meta = document.createElement('div');
+            meta.style.cssText = 'font-size:11px;color:#d8b4fe;margin-top:2px';
+            meta.textContent = `${roomModeLabel(rm.mode)} · ${rm.playerCount}/${rm.maxPlayers || 4} игроков${rm.started ? ' · В игре' : ' · В лобби'}`;
+            left.appendChild(title);
+            left.appendChild(meta);
+
+            const joinBtn = document.createElement('button');
+            joinBtn.type = 'button';
+            joinBtn.className = 'sg-btn sg-btn-primary';
+            joinBtn.style.cssText = 'flex:0 0 auto;padding:8px 14px;min-height:36px;font-size:12.5px';
+            joinBtn.textContent = 'Войти';
+            joinBtn.addEventListener('click', () => {
+              const nick = syncRoomNick();
+              window.location.href = './open-world.html?v=10&mp=join&code=' + encodeURIComponent(rm.code) + '&nick=' + encodeURIComponent(nick);
+            });
+
+            row.appendChild(left);
+            row.appendChild(joinBtn);
+            publicRoomsList.appendChild(row);
+          }
+        } catch (_) {
+          publicRoomsList.innerHTML = '<div style="font-size:12px;color:#fca5a5;padding:8px 0;text-align:center">Сервер комнат просыпается… Нажмите «Обновить» через пару секунд.</div>';
+        }
+      }
 
       function openRoomsModal() {
         if (!roomsModal) return;
         roomNickInput.value = profile.nick || 'player';
         roomsModal.classList.add('open');
+        loadPublicRooms();
       }
 
       function closeRoomsModal() {
@@ -9347,6 +9429,12 @@
         if (roomModePvp) roomModePvp.classList.toggle('active', selectedRoomMode === 'pvp');
         if (roomModeCoop) roomModeCoop.classList.toggle('active', selectedRoomMode === 'coop');
         if (roomModeFree) roomModeFree.classList.toggle('active', selectedRoomMode === 'free');
+      }
+
+      function setRoomVisibility(isPub) {
+        selectedRoomPublic = Boolean(isPub);
+        if (roomVisPublic) roomVisPublic.classList.toggle('active', selectedRoomPublic);
+        if (roomVisPrivate) roomVisPrivate.classList.toggle('active', !selectedRoomPublic);
       }
 
       function syncRoomNick() {
@@ -9361,6 +9449,9 @@
       if (roomModePvp) roomModePvp.addEventListener('click', () => setRoomMode('pvp'));
       if (roomModeCoop) roomModeCoop.addEventListener('click', () => setRoomMode('coop'));
       if (roomModeFree) roomModeFree.addEventListener('click', () => setRoomMode('free'));
+      if (roomVisPublic) roomVisPublic.addEventListener('click', () => setRoomVisibility(true));
+      if (roomVisPrivate) roomVisPrivate.addEventListener('click', () => setRoomVisibility(false));
+      if (btnRefreshPublicRooms) btnRefreshPublicRooms.addEventListener('click', loadPublicRooms);
 
       if (btnCreateRoom) {
         btnCreateRoom.addEventListener('click', () => {
@@ -9368,7 +9459,7 @@
           generatedRoomCode = String(1000 + Math.floor(Math.random() * 9000));
           roomCodeValue.textContent = generatedRoomCode;
           roomCodeBox.classList.add('open');
-          showToast('Комната #' + generatedRoomCode + ' готова!');
+          showToast((selectedRoomPublic ? 'Публичная' : 'Частная') + ' комната #' + generatedRoomCode + ' готова!');
         });
       }
 
@@ -9390,7 +9481,8 @@
         btnStartHostRoom.addEventListener('click', () => {
           const nick = syncRoomNick();
           const code = generatedRoomCode || String(1000 + Math.floor(Math.random() * 9000));
-          window.location.href = './open-world.html?v=9&mp=host&code=' + encodeURIComponent(code) + '&mode=' + encodeURIComponent(selectedRoomMode) + '&nick=' + encodeURIComponent(nick);
+          const pubFlag = selectedRoomPublic ? '1' : '0';
+          window.location.href = './open-world.html?v=10&mp=host&code=' + encodeURIComponent(code) + '&mode=' + encodeURIComponent(selectedRoomMode) + '&pub=' + pubFlag + '&nick=' + encodeURIComponent(nick);
         });
       }
 
@@ -9402,7 +9494,7 @@
             return;
           }
           const nick = syncRoomNick();
-          window.location.href = './open-world.html?v=9&mp=join&code=' + encodeURIComponent(code) + '&nick=' + encodeURIComponent(nick);
+          window.location.href = './open-world.html?v=10&mp=join&code=' + encodeURIComponent(code) + '&nick=' + encodeURIComponent(nick);
         });
       }
 

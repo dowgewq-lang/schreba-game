@@ -18,21 +18,55 @@ const GIST_TOKEN = (process.env.GIST_TOKEN || '').trim();
 let dbCache = null;
 let gistTimer = null;
 const mpRooms = new Map();
+const MAX_ROOM_PLAYERS = 4;
+
+function pruneRoomPlayers(room, now) {
+  for (const [pid, p] of Object.entries(room.players)) {
+    if (now - p.seen > 15000) {
+      delete room.players[pid];
+    }
+  }
+  const remaining = Object.values(room.players);
+  if (remaining.length === 0) return false;
+  if (!room.players[room.hostPid]) {
+    remaining.sort((a, b) => a.slot - b.slot);
+    room.hostPid = remaining[0].pid;
+    room.hostNick = remaining[0].nick;
+  } else {
+    room.hostNick = room.players[room.hostPid].nick;
+  }
+  return true;
+}
 
 function cleanupRooms() {
-  const cutoff = Date.now() - 20 * 60 * 1000;
+  const now = Date.now();
+  const cutoff = now - 20 * 60 * 1000;
   for (const [k, r] of mpRooms.entries()) {
-    if (!r || r.updatedAt < cutoff) mpRooms.delete(k);
+    if (!r || r.updatedAt < cutoff || !pruneRoomPlayers(r, now)) {
+      mpRooms.delete(k);
+    }
   }
 }
 
 function publicRoomInfo(room) {
+  const players = Object.values(room.players)
+    .sort((a, b) => a.slot - b.slot)
+    .map((p) => ({
+      pid: p.pid,
+      nick: p.nick,
+      slot: p.slot,
+      isHost: p.pid === room.hostPid
+    }));
   return {
     code: room.code,
     mode: room.mode,
+    isPublic: !!room.isPublic,
     started: !!room.started,
+    hostPid: room.hostPid,
     hostNick: room.hostNick,
-    guestNick: room.guestNick
+    maxPlayers: MAX_ROOM_PLAYERS,
+    playerCount: players.length,
+    players
   };
 }
 
@@ -165,31 +199,60 @@ const server = http.createServer(async (req, res) => {
   }
 
   // =========================================================================
-  // Real-Time Multiplayer Room Relay (4G/5G & Cross-Play Web <-> APK Fallback)
+  // 4-Player Public & Private Multiplayer Room Relay (Web + Android APK)
   // =========================================================================
+  if (pathname === '/api/room/public' && req.method === 'GET') {
+    cleanupRooms();
+    const list = [];
+    for (const room of mpRooms.values()) {
+      const info = publicRoomInfo(room);
+      if (info.isPublic && info.playerCount > 0 && info.playerCount < MAX_ROOM_PLAYERS) {
+        list.push({
+          code: info.code,
+          hostNick: info.hostNick,
+          mode: info.mode,
+          playerCount: info.playerCount,
+          maxPlayers: info.maxPlayers,
+          started: info.started,
+          updatedAt: room.updatedAt
+        });
+      }
+    }
+    list.sort((a, b) => b.updatedAt - a.updatedAt);
+    return sendJson(res, 200, { ok: true, rooms: list });
+  }
+
   if (pathname === '/api/room/create' && req.method === 'POST') {
     try {
       cleanupRooms();
-      const { code, nick, mode } = await readBody(req);
+      const { code, pid, nick, mode, isPublic } = await readBody(req);
       const cleanCode = String(code || '').replace(/\D/g, '').slice(0, 4);
       if (cleanCode.length !== 4) return sendJson(res, 400, { error: 'Нужен 4-значный код' });
+      const cleanPid = String(pid || ('p_' + crypto.randomBytes(6).toString('hex'))).slice(0, 32);
+      const cleanNick = String(nick || 'Хост').trim().slice(0, 16) || 'Хост';
       const cleanMode = mode === 'coop' || mode === 'free' ? mode : 'pvp';
+      const now = Date.now();
       const room = {
         code: cleanCode,
         mode: cleanMode,
+        isPublic: isPublic !== false,
         started: false,
-        hostNick: String(nick || 'Хост').trim().slice(0, 16) || 'Хост',
-        guestNick: '',
-        hostState: null,
-        guestState: null,
-        hostEvents: [],
-        guestEvents: [],
-        hostSeen: Date.now(),
-        guestSeen: 0,
-        updatedAt: Date.now()
+        hostPid: cleanPid,
+        hostNick: cleanNick,
+        players: {
+          [cleanPid]: {
+            pid: cleanPid,
+            nick: cleanNick,
+            slot: 0,
+            state: null,
+            events: [],
+            seen: now
+          }
+        },
+        updatedAt: now
       };
       mpRooms.set(cleanCode, room);
-      return sendJson(res, 200, { ok: true, room: publicRoomInfo(room) });
+      return sendJson(res, 200, { ok: true, pid: cleanPid, slot: 0, room: publicRoomInfo(room) });
     } catch (_) {
       return sendJson(res, 400, { error: 'Ошибка создания комнаты' });
     }
@@ -198,14 +261,38 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/api/room/join' && req.method === 'POST') {
     try {
       cleanupRooms();
-      const { code, nick } = await readBody(req);
+      const { code, pid, nick } = await readBody(req);
       const cleanCode = String(code || '').replace(/\D/g, '').slice(0, 4);
       const room = mpRooms.get(cleanCode);
       if (!room) return sendJson(res, 404, { error: 'Комната #' + cleanCode + ' не найдена' });
-      room.guestNick = String(nick || 'Друг').trim().slice(0, 16) || 'Друг';
-      room.guestSeen = Date.now();
-      room.updatedAt = Date.now();
-      return sendJson(res, 200, { ok: true, room: publicRoomInfo(room) });
+      const now = Date.now();
+      pruneRoomPlayers(room, now);
+      const cleanPid = String(pid || ('p_' + crypto.randomBytes(6).toString('hex'))).slice(0, 32);
+      const cleanNick = String(nick || 'Игрок').trim().slice(0, 16) || 'Игрок';
+
+      if (room.players[cleanPid]) {
+        room.players[cleanPid].nick = cleanNick;
+        room.players[cleanPid].seen = now;
+      } else {
+        const usedSlots = new Set(Object.values(room.players).map((p) => p.slot));
+        let freeSlot = -1;
+        for (let s = 0; s < MAX_ROOM_PLAYERS; s++) {
+          if (!usedSlots.has(s)) { freeSlot = s; break; }
+        }
+        if (freeSlot === -1) {
+          return sendJson(res, 409, { error: 'Комната #' + cleanCode + ' заполнена (4/4)' });
+        }
+        room.players[cleanPid] = {
+          pid: cleanPid,
+          nick: cleanNick,
+          slot: freeSlot,
+          state: null,
+          events: [],
+          seen: now
+        };
+      }
+      room.updatedAt = now;
+      return sendJson(res, 200, { ok: true, pid: cleanPid, slot: room.players[cleanPid].slot, room: publicRoomInfo(room) });
     } catch (_) {
       return sendJson(res, 400, { error: 'Ошибка входа в комнату' });
     }
@@ -213,10 +300,13 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname === '/api/room/mode' && req.method === 'POST') {
     try {
-      const { code, mode } = await readBody(req);
+      const { code, pid, mode } = await readBody(req);
       const cleanCode = String(code || '').replace(/\D/g, '').slice(0, 4);
       const room = mpRooms.get(cleanCode);
       if (!room) return sendJson(res, 404, { error: 'Комната не найдена' });
+      if (pid && room.hostPid && pid !== room.hostPid) {
+        return sendJson(res, 403, { error: 'Только хост может менять режим' });
+      }
       room.mode = mode === 'coop' || mode === 'free' ? mode : 'pvp';
       room.updatedAt = Date.now();
       return sendJson(res, 200, { ok: true, room: publicRoomInfo(room) });
@@ -225,12 +315,32 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  if (pathname === '/api/room/start' && req.method === 'POST') {
+  if (pathname === '/api/room/visibility' && req.method === 'POST') {
     try {
-      const { code, mode } = await readBody(req);
+      const { code, pid, isPublic } = await readBody(req);
       const cleanCode = String(code || '').replace(/\D/g, '').slice(0, 4);
       const room = mpRooms.get(cleanCode);
       if (!room) return sendJson(res, 404, { error: 'Комната не найдена' });
+      if (pid && room.hostPid && pid !== room.hostPid) {
+        return sendJson(res, 403, { error: 'Только хост может менять видимость' });
+      }
+      room.isPublic = Boolean(isPublic);
+      room.updatedAt = Date.now();
+      return sendJson(res, 200, { ok: true, room: publicRoomInfo(room) });
+    } catch (_) {
+      return sendJson(res, 400, { error: 'Ошибка смены видимости' });
+    }
+  }
+
+  if (pathname === '/api/room/start' && req.method === 'POST') {
+    try {
+      const { code, pid, mode } = await readBody(req);
+      const cleanCode = String(code || '').replace(/\D/g, '').slice(0, 4);
+      const room = mpRooms.get(cleanCode);
+      if (!room) return sendJson(res, 404, { error: 'Комната не найдена' });
+      if (pid && room.hostPid && pid !== room.hostPid) {
+        return sendJson(res, 403, { error: 'Только хост может начать матч' });
+      }
       if (mode === 'coop' || mode === 'free' || mode === 'pvp') room.mode = mode;
       room.started = true;
       room.updatedAt = Date.now();
@@ -242,44 +352,51 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname === '/api/room/sync' && req.method === 'POST') {
     try {
-      const { code, role, nick, state, events } = await readBody(req);
+      const { code, pid, nick, state, events } = await readBody(req);
       const cleanCode = String(code || '').replace(/\D/g, '').slice(0, 4);
       const room = mpRooms.get(cleanCode);
       if (!room) return sendJson(res, 404, { error: 'Комната закрыта' });
       const now = Date.now();
-      room.updatedAt = now;
-      const incomingEvents = Array.isArray(events) ? events.slice(0, 24) : [];
-      let peerState = null;
-      let peerEvents = [];
-      if (role === 'host') {
-        if (nick) room.hostNick = String(nick).slice(0, 16);
-        if (state) room.hostState = state;
-        room.hostSeen = now;
-        if (incomingEvents.length) {
-          room.guestEvents.push(...incomingEvents);
-          if (room.guestEvents.length > 40) room.guestEvents.splice(0, room.guestEvents.length - 40);
-        }
-        peerState = room.guestState;
-        peerEvents = room.hostEvents.splice(0, room.hostEvents.length);
-      } else {
-        if (nick) room.guestNick = String(nick).slice(0, 16);
-        if (state) room.guestState = state;
-        room.guestSeen = now;
-        if (incomingEvents.length) {
-          room.hostEvents.push(...incomingEvents);
-          if (room.hostEvents.length > 40) room.hostEvents.splice(0, room.hostEvents.length - 40);
-        }
-        peerState = room.hostState;
-        peerEvents = room.guestEvents.splice(0, room.guestEvents.length);
+      pruneRoomPlayers(room, now);
+      const cleanPid = String(pid || '').slice(0, 32);
+      if (!cleanPid || !room.players[cleanPid]) {
+        return sendJson(res, 404, { error: 'Игрок не в комнате' });
       }
-      const peerConnected = role === 'host'
-        ? (room.guestSeen > 0 && now - room.guestSeen < 12000)
-        : (room.hostSeen > 0 && now - room.hostSeen < 12000);
+      const me = room.players[cleanPid];
+      if (nick) me.nick = String(nick).slice(0, 16);
+      if (state) me.state = state;
+      me.seen = now;
+      room.updatedAt = now;
+
+      const incomingEvents = Array.isArray(events) ? events.slice(0, 24) : [];
+      if (incomingEvents.length) {
+        for (const [otherPid, other] of Object.entries(room.players)) {
+          if (otherPid === cleanPid) continue;
+          for (const ev of incomingEvents) {
+            if (ev && ev.targetPid && ev.targetPid !== otherPid) continue;
+            other.events.push(Object.assign({}, ev, { fromPid: cleanPid, fromNick: me.nick }));
+          }
+          if (other.events.length > 50) other.events.splice(0, other.events.length - 50);
+        }
+      }
+
+      const peerStates = {};
+      for (const [otherPid, other] of Object.entries(room.players)) {
+        if (otherPid === cleanPid) continue;
+        if (other.state) {
+          peerStates[otherPid] = Object.assign({}, other.state, {
+            pid: otherPid,
+            nick: other.nick,
+            slot: other.slot,
+            isHost: otherPid === room.hostPid
+          });
+        }
+      }
+      const peerEvents = me.events.splice(0, me.events.length);
       return sendJson(res, 200, {
         ok: true,
         room: publicRoomInfo(room),
-        peerConnected,
-        peerState,
+        peerStates,
         peerEvents
       });
     } catch (_) {

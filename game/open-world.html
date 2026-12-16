@@ -345,38 +345,49 @@
     </div>
   </div>
 
-  <!-- Multiplayer Waiting Lobby Overlay -->
+  <!-- Multiplayer 4-Player Waiting Lobby Overlay -->
   <div class="ow-modal" id="mpLobbyOverlay">
     <div class="ow-card" style="text-align:center">
-      <div style="font-size:11px;font-weight:800;color:#c084fc;letter-spacing:0.08em;text-transform:uppercase" id="mpLobbyModeLabel">ОНЛАЙН ЛОББИ</div>
+      <div style="font-size:11px;font-weight:800;color:#c084fc;letter-spacing:0.08em;text-transform:uppercase" id="mpLobbyModeLabel">ОНЛАЙН ЛОББИ (ДО 4 ИГРОКОВ)</div>
       <h2 id="mpLobbyTitle" style="margin-bottom:2px">Комната друзей</h2>
       <div class="lobby-code-row">
         <span class="lobby-code-num" id="mpLobbyCode">0000</span>
-        <button type="button" class="ow-btn" id="btnLobbyCopy" style="padding:6px 11px;font-size:12px">Копировать</button>
+        <button type="button" class="ow-btn" id="btnLobbyCopy" style="padding:6px 10px;font-size:11.5px">Копировать</button>
+        <button type="button" class="ow-btn" id="btnLobbyVis" style="padding:6px 10px;font-size:11.5px;border-color:rgba(168,85,247,0.65)">🌐 Публичное</button>
       </div>
 
       <div class="lobby-modes" id="lobbyModePicker">
         <button type="button" class="lobby-mode-btn active" data-lobby-mode="pvp" id="lobbyModePvp">
-          <span>1 на 1</span><small>Дуэль PvP</small>
+          <span>PvP (до 4)</span><small>Все против всех</small>
         </button>
         <button type="button" class="lobby-mode-btn" data-lobby-mode="coop" id="lobbyModeCoop">
           <span>Босс 3D</span><small>Кооператив</small>
         </button>
         <button type="button" class="lobby-mode-btn" data-lobby-mode="free" id="lobbyModeFree">
-          <span>Свободный</span><small>Полёт вдвоём</small>
+          <span>Свободный</span><small>Полёт до 4</small>
         </button>
       </div>
 
-      <div class="lobby-roster">
-        <div class="lobby-slot ready" id="lobbySlotHost">
-          <div class="lobby-slot-role">👑 Хост</div>
-          <div class="lobby-slot-nick" id="lobbyHostNick">Игрок 1</div>
-          <div class="lobby-slot-state" id="lobbyHostState">Готов</div>
+      <div class="lobby-roster" id="lobbyRosterGrid">
+        <div class="lobby-slot" id="lobbySlot0">
+          <div class="lobby-slot-role" id="lobbyRole0">👑 Хост</div>
+          <div class="lobby-slot-nick" id="lobbyNick0">Игрок 1</div>
+          <div class="lobby-slot-state wait" id="lobbyState0">Подключение…</div>
         </div>
-        <div class="lobby-slot" id="lobbySlotGuest">
-          <div class="lobby-slot-role">⚡ Второй игрок</div>
-          <div class="lobby-slot-nick" id="lobbyGuestNick">Ожидание…</div>
-          <div class="lobby-slot-state wait" id="lobbyGuestState">Введите код #0000</div>
+        <div class="lobby-slot" id="lobbySlot1">
+          <div class="lobby-slot-role" id="lobbyRole1">⚡ Игрок 2</div>
+          <div class="lobby-slot-nick" id="lobbyNick1">Свободно</div>
+          <div class="lobby-slot-state wait" id="lobbyState1">Ожидание…</div>
+        </div>
+        <div class="lobby-slot" id="lobbySlot2">
+          <div class="lobby-slot-role" id="lobbyRole2">⚡ Игрок 3</div>
+          <div class="lobby-slot-nick" id="lobbyNick2">Свободно</div>
+          <div class="lobby-slot-state wait" id="lobbyState2">Ожидание…</div>
+        </div>
+        <div class="lobby-slot" id="lobbySlot3">
+          <div class="lobby-slot-role" id="lobbyRole3">⚡ Игрок 4</div>
+          <div class="lobby-slot-nick" id="lobbyNick3">Свободно</div>
+          <div class="lobby-slot-state wait" id="lobbyState3">Ожидание…</div>
         </div>
       </div>
 
@@ -386,12 +397,12 @@
       </div>
 
       <div class="lobby-actions">
-        <button type="button" class="ow-btn ow-btn-accent locked" id="btnLobbyStart" disabled>Ждём друга…</button>
+        <button type="button" class="ow-btn ow-btn-accent locked" id="btnLobbyStart" disabled>Ждём игроков (1/4)…</button>
         <button type="button" class="ow-btn" id="btnLobbyLeave">← Выйти</button>
       </div>
     </div>
   </div>
 
-  <script src="./open-world.bundle.js?v=9"></script>
+  <script src="./open-world.bundle.js?v=10"></script>
 </body>
 </html>
