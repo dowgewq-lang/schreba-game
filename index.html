@@ -15,8 +15,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=3" />
-  <script src="./game/auth.js?v=3"></script>
+  <link rel="stylesheet" href="./styles.css?v=4" />
+  <script src="./game/auth.js?v=4"></script>
 </head>
 <body>
   <div class="ambient-motion" aria-hidden="true">
@@ -119,6 +119,20 @@
               title="Schreba Game"
               allow="autoplay; fullscreen"
             ></iframe>
+            <div class="rotate-overlay" id="rotateOverlay" role="alert" aria-live="polite">
+              <div class="rotate-card">
+                <div class="rotate-phone-wrap" aria-hidden="true">
+                  <svg class="rotate-phone-svg" viewBox="0 0 64 64" fill="none">
+                    <rect x="19" y="8" width="26" height="48" rx="6" stroke="#c084fc" stroke-width="3" fill="rgba(147, 51, 234, 0.16)" />
+                    <line x1="28" y1="14" x2="36" y2="14" stroke="#e9d5ff" stroke-width="2.2" stroke-linecap="round" />
+                    <circle cx="32" cy="50" r="2.2" fill="#e9d5ff" />
+                  </svg>
+                </div>
+                <div class="rotate-title">ПЕРЕВЕРНИТЕ ТЕЛЕФОН</div>
+                <p class="rotate-desc">В полноэкранном режиме играть можно только горизонтально. Поверните экран в альбомную ориентацию.</p>
+                <button type="button" class="btn rotate-exit-btn" id="btnExitRotateOverlay">Выйти из полного экрана</button>
+              </div>
+            </div>
           </div>
 
           <div class="stage-controls">
@@ -369,6 +383,6 @@
     </div>
   </div>
 
-  <script src="./app.js?v=3"></script>
+  <script src="./app.js?v=4"></script>
 </body>
 </html>

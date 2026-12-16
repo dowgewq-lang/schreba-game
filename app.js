@@ -392,33 +392,96 @@
     });
   }
 
+  function isFullscreenActive() {
+    return stageShell.classList.contains('is-theater') || document.fullscreenElement === stageShell;
+  }
+
+  function updateFullscreenOrientationLock() {
+    const active = isFullscreenActive();
+    const isPortrait = window.innerHeight > window.innerWidth;
+    const shouldBlock = active && isPortrait;
+    stageShell.classList.toggle('is-fullscreen-portrait', shouldBlock);
+    if (shouldBlock && document.activeElement === gameFrame) {
+      try { gameFrame.blur(); } catch (_) {}
+    } else if (active && !isPortrait) {
+      focusGame();
+    }
+  }
+
+  function tryLockLandscape() {
+    try {
+      if (screen.orientation && typeof screen.orientation.lock === 'function') {
+        screen.orientation.lock('landscape').catch(() => {});
+      }
+    } catch (_) {}
+  }
+
+  function tryUnlockOrientation() {
+    try {
+      if (screen.orientation && typeof screen.orientation.unlock === 'function') {
+        screen.orientation.unlock();
+      }
+    } catch (_) {}
+  }
+
   // Stage controls
   btnTheater.addEventListener('click', () => {
     const isActive = stageShell.classList.contains('is-theater');
     setTheater(!isActive);
+    if (!isActive) tryLockLandscape();
+    else tryUnlockOrientation();
+    updateFullscreenOrientationLock();
   });
 
   btnExitTheater.addEventListener('click', () => {
     setTheater(false);
+    tryUnlockOrientation();
+    updateFullscreenOrientationLock();
   });
+
+  const btnExitRotateOverlay = document.getElementById('btnExitRotateOverlay');
+  if (btnExitRotateOverlay) {
+    btnExitRotateOverlay.addEventListener('click', async () => {
+      if (document.fullscreenElement) {
+        try { await document.exitFullscreen(); } catch (_) {}
+      }
+      setTheater(false);
+      tryUnlockOrientation();
+      updateFullscreenOrientationLock();
+    });
+  }
 
   btnFullscreen.addEventListener('click', async () => {
     if (document.fullscreenElement) {
       try {
         await document.exitFullscreen();
       } catch (_) {}
+      tryUnlockOrientation();
+      updateFullscreenOrientationLock();
       return;
     }
     if (typeof stageShell.requestFullscreen === 'function') {
       try {
         await stageShell.requestFullscreen();
-        focusGame();
+        tryLockLandscape();
+        updateFullscreenOrientationLock();
         return;
       } catch (_) {
-        // Fallback to theater mode if browser blocks fullscreen API
+        // Fallback to theater mode if browser blocks fullscreen API (e.g. iPhone Safari)
       }
     }
     setTheater(true);
+    tryLockLandscape();
+    updateFullscreenOrientationLock();
+  });
+
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement) tryUnlockOrientation();
+    updateFullscreenOrientationLock();
+  });
+  window.addEventListener('resize', updateFullscreenOrientationLock);
+  window.addEventListener('orientationchange', () => {
+    setTimeout(updateFullscreenOrientationLock, 80);
   });
 
   btnReload.addEventListener('click', () => {
