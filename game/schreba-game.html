@@ -57,23 +57,65 @@
 
     .modal-backdrop {
       position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
       inset: 0;
-      background: rgba(5, 2, 12, 0.78);
+      background: rgba(5, 2, 12, 0.82);
       backdrop-filter: blur(8px);
       -webkit-backdrop-filter: blur(8px);
-      display: flex;
+      display: none;
       align-items: center;
       justify-content: center;
       padding: 16px;
-      z-index: 40;
+      z-index: 60;
       opacity: 0;
       pointer-events: none;
       transition: opacity 0.2s ease;
     }
 
     .modal-backdrop.open {
+      display: flex;
       opacity: 1;
       pointer-events: auto;
+    }
+
+    .quick-account-btn {
+      position: fixed;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 30;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(192, 132, 252, 0.55);
+      background: rgba(20, 8, 38, 0.88);
+      color: #f3e8ff;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), 0 0 14px rgba(168, 85, 247, 0.28);
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .quick-account-btn:active {
+      transform: translateX(-50%) scale(0.95);
+    }
+    .quick-account-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #c084fc;
+      flex-shrink: 0;
+    }
+    .quick-account-btn.signed-in .quick-account-dot {
+      background: #4ade80;
+      box-shadow: 0 0 8px #4ade80;
     }
 
     .modal-card {
@@ -210,7 +252,7 @@
     #modalConfirmBtn:hover {
       background: linear-gradient(180deg, #c084fc 0%, #9333ea 100%);
     }
-    .sg-rooms-card { max-width: 460px; max-height: calc(100dvh - 20px); overflow-y: auto; -webkit-overflow-scrolling: touch; margin: auto; }
+    .sg-rooms-card { max-width: 460px; max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); overflow-y: auto; -webkit-overflow-scrolling: touch; margin: auto; }
     .sg-rooms-sub { font-size: 12.5px; color: #c4b5fd; margin: -2px 0 12px; line-height: 1.4; }
     .sg-rooms-sec { margin-bottom: 12px; }
     .sg-rooms-label { font-size: 12px; font-weight: 800; color: #d8b4fe; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.04em; }
@@ -246,6 +288,11 @@
   <div class="menu-wrapper" id="menuWrapper">
     <canvas id="gameCanvas"></canvas>
   </div>
+
+  <button id="quickAccountBtn" type="button" class="quick-account-btn" aria-label="Аккаунт">
+    <span class="quick-account-dot"></span>
+    <span id="quickAccountLabel">Аккаунт</span>
+  </button>
 
   <input type="file" id="heroFileInput" accept="image/*" class="hidden" />
   <div id="toastBanner" class="toast-banner"></div>
@@ -2266,7 +2313,7 @@
 
         const leftSpan = Math.max(120, prevArrowX - 44);
         const rightStart = nextArrowX + 18;
-        const rightSpan = Math.max(120, sceneW - rightStart - 28);
+        const rightSpan = Math.max(120, sceneW - rightStart - 44);
 
         const navItems = [
           { id: 'quests', label: 'Задания', cx: 32 + leftSpan * 0.16, type: 'quests' },
@@ -9106,12 +9153,17 @@
           { id: 'achTrophy', x: sceneW - 282, y: 20, w: 70, h: 32, cursor: 'pointer' }
         ];
 
-        for (const item of layout.navItems) {
+        for (let i = 0; i < layout.navItems.length; i++) {
+          const item = layout.navItems[i];
+          const prev = (i > 0 && i !== 3) ? layout.navItems[i - 1] : null;
+          const next = (i < layout.navItems.length - 1 && i !== 2) ? layout.navItems[i + 1] : null;
+          const xMin = prev ? Math.max(item.cx - 48, (prev.cx + item.cx) * 0.5) : item.cx - 48;
+          const xMax = next ? Math.min(item.cx + 48, (item.cx + next.cx) * 0.5) : (item.id === 'account' ? sceneW : item.cx + 48);
           boxes.push({
             id: item.id,
-            x: item.cx - 48,
+            x: xMin,
             y: 394,
-            w: 96,
+            w: Math.max(44, xMax - xMin),
             h: 106,
             cursor: 'pointer'
           });
@@ -9227,6 +9279,7 @@
 
       let dragState = null;
       let lastWheelPage = 0;
+      let lastPointerActionTs = 0;
 
       canvas.addEventListener('pointerdown', (e) => {
         const pos = toLogicalPos(e.clientX, e.clientY);
@@ -9288,13 +9341,26 @@
         }
         const hit = findHitbox(pos.x, pos.y);
         if (hit && hit.id === pressedId) {
+          lastPointerActionTs = performance.now();
           triggerAction(hit.id);
         } else if (pressedId && tapDist < 26) {
+          lastPointerActionTs = performance.now();
           triggerAction(pressedId);
         } else if (!pressedId && hit && tapDist < 18) {
+          lastPointerActionTs = performance.now();
           triggerAction(hit.id);
         }
         pressedId = null;
+      });
+
+      canvas.addEventListener('click', (e) => {
+        if (performance.now() - lastPointerActionTs < 380) return;
+        const pos = toLogicalPos(e.clientX, e.clientY);
+        const hit = findHitbox(pos.x, pos.y);
+        if (hit) {
+          lastPointerActionTs = performance.now();
+          triggerAction(hit.id);
+        }
       });
 
       canvas.addEventListener('pointercancel', () => {
@@ -9454,6 +9520,12 @@
           ctx.save();
           ctx.translate(viewOffsetX, viewOffsetY);
           ctx.scale(viewScale, viewScale);
+
+          const onMainMenu = !(bossFight.active || duel.active || coffeeGame.active || ranksScreen.active || profileScreen.active || achScreen.active || questsScreen.active || modesScreen.active || skinsScreen.active);
+          if (typeof quickAccountBtn !== 'undefined' && quickAccountBtn) {
+            const wantDisp = onMainMenu ? 'inline-flex' : 'none';
+            if (quickAccountBtn.style.display !== wantDisp) quickAccountBtn.style.display = wantDisp;
+          }
 
           if (bossFight.active) {
             updateBossFight(dt);
@@ -9680,6 +9752,8 @@
       // =========================================================================
       // Вкладка «Аккаунт» — Регистрация и вход (Сайт + Android APK + Кросс-плей)
       // =========================================================================
+      const quickAccountBtn = document.getElementById('quickAccountBtn');
+      const quickAccountLabel = document.getElementById('quickAccountLabel');
       const authModal = document.getElementById('authModal');
       const authCloseBtn = document.getElementById('authCloseBtn');
       const authGuestView = document.getElementById('authGuestView');
@@ -9697,6 +9771,26 @@
 
       let authMode = 'register';
 
+      function syncQuickAccountBtn() {
+        if (!quickAccountBtn || !quickAccountLabel) return;
+        const user = window.SchrebaAuth ? window.SchrebaAuth.getCurrentUser() : null;
+        if (user && user.nick) {
+          quickAccountBtn.classList.add('signed-in');
+          quickAccountLabel.textContent = user.nick + (user.verified ? ' ✓' : '');
+        } else {
+          quickAccountBtn.classList.remove('signed-in');
+          quickAccountLabel.textContent = 'Аккаунт';
+        }
+      }
+
+      if (quickAccountBtn) {
+        quickAccountBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          openAuthModal();
+        });
+      }
+
       function setAuthTab(mode) {
         authMode = mode === 'login' ? 'login' : 'register';
         if (authTabLogin) authTabLogin.classList.toggle('active', authMode === 'login');
@@ -9706,39 +9800,51 @@
       }
 
       function renderAuthModalState() {
-        const user = window.SchrebaAuth ? window.SchrebaAuth.getCurrentUser() : null;
-        if (user) {
-          if (authGuestView) authGuestView.style.display = 'none';
-          if (authUserView) authUserView.style.display = 'block';
-          const badge = user.verified
-            ? ' <span style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:#38bdf8;color:#07131e;font-size:12px;font-weight:900;vertical-align:middle;margin-left:4px" title="Галочка · Иммунитет от бана">✓</span>'
-            : '';
-          if (authUserNick) authUserNick.innerHTML = user.nick + badge;
-          if (authUserMeta) {
-            const idStr = user.uid ? `ID: #${user.uid} · ` : '';
-            const verStr = user.verified ? ' · Галочка ✓ (Иммунитет)' : '';
-            authUserMeta.textContent = `${idStr}Монеты: ${playerCoins.toLocaleString('ru-RU')} · Рекорд: ${coffeeGame.bestScore}${verStr}`;
+        try {
+          const user = window.SchrebaAuth ? window.SchrebaAuth.getCurrentUser() : null;
+          if (user) {
+            if (authGuestView) authGuestView.style.display = 'none';
+            if (authUserView) authUserView.style.display = 'block';
+            const badge = user.verified
+              ? ' <span style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:#38bdf8;color:#07131e;font-size:12px;font-weight:900;vertical-align:middle;margin-left:4px" title="Галочка · Иммунитет от бана">✓</span>'
+              : '';
+            if (authUserNick) authUserNick.innerHTML = user.nick + badge;
+            if (authUserMeta) {
+              const idStr = user.uid ? `ID: #${user.uid} · ` : '';
+              const verStr = user.verified ? ' · Галочка ✓ (Иммунитет)' : '';
+              authUserMeta.textContent = `${idStr}Монеты: ${playerCoins.toLocaleString('ru-RU')} · Рекорд: ${coffeeGame.bestScore}${verStr}`;
+            }
+          } else {
+            if (authGuestView) authGuestView.style.display = 'block';
+            if (authUserView) authUserView.style.display = 'none';
+            setAuthTab(authMode);
           }
-        } else {
-          if (authGuestView) authGuestView.style.display = 'block';
-          if (authUserView) authUserView.style.display = 'none';
-          setAuthTab(authMode);
+          syncQuickAccountBtn();
+        } catch (err) {
+          console.error('renderAuthModalState error:', err);
         }
       }
 
       function openAuthModal(initialMode) {
         if (!authModal) return;
-        if (initialMode === 'login' || initialMode === 'register') authMode = initialMode;
-        if (authNickInput && !authNickInput.value && profile.nick && profile.nick !== 'player') {
-          authNickInput.value = profile.nick;
+        try {
+          if (initialMode === 'login' || initialMode === 'register') authMode = initialMode;
+          if (authNickInput && !authNickInput.value && profile.nick && profile.nick !== 'player') {
+            authNickInput.value = profile.nick;
+          }
+          if (authPassInput) authPassInput.value = '';
+          renderAuthModalState();
+        } catch (err) {
+          console.error('openAuthModal error:', err);
         }
-        if (authPassInput) authPassInput.value = '';
-        renderAuthModalState();
+        authModal.style.display = 'flex';
         authModal.classList.add('open');
       }
 
       function closeAuthModal() {
-        if (authModal) authModal.classList.remove('open');
+        if (!authModal) return;
+        authModal.classList.remove('open');
+        authModal.style.display = '';
       }
 
       if (authCloseBtn) authCloseBtn.addEventListener('click', closeAuthModal);
@@ -9748,28 +9854,43 @@
 
       if (authSubmitBtn) {
         authSubmitBtn.addEventListener('click', async () => {
-          if (!window.SchrebaAuth) return;
+          if (!window.SchrebaAuth) {
+            if (authErrorMsg) {
+              authErrorMsg.textContent = 'Модуль авторизации не загрузился. Переустановите APK или обновите страницу.';
+              authErrorMsg.style.display = 'block';
+            }
+            showToast('Ошибка: модуль авторизации не загружен');
+            return;
+          }
           const nick = authNickInput ? authNickInput.value : '';
           const pass = authPassInput ? authPassInput.value : '';
           authSubmitBtn.disabled = true;
-          const res = authMode === 'login'
-            ? await window.SchrebaAuth.login(nick, pass)
-            : await window.SchrebaAuth.register(nick, pass);
-          authSubmitBtn.disabled = false;
-          if (!res.ok) {
+          try {
+            const res = authMode === 'login'
+              ? await window.SchrebaAuth.login(nick, pass)
+              : await window.SchrebaAuth.register(nick, pass);
+            if (!res.ok) {
+              if (authErrorMsg) {
+                authErrorMsg.textContent = res.error || 'Ошибка авторизации';
+                authErrorMsg.style.display = 'block';
+              }
+              return;
+            }
+            loadProgress();
+            if (res.user && res.user.nick) {
+              profile.nick = res.user.nick;
+              saveProgress();
+            }
+            renderAuthModalState();
+            showToast(authMode === 'login' ? `Добро пожаловать, ${profile.nick}!` : `Аккаунт ${profile.nick} создан!`);
+          } catch (err) {
             if (authErrorMsg) {
-              authErrorMsg.textContent = res.error || 'Ошибка авторизации';
+              authErrorMsg.textContent = 'Ошибка соединения с сервером. Попробуйте ещё раз.';
               authErrorMsg.style.display = 'block';
             }
-            return;
+          } finally {
+            authSubmitBtn.disabled = false;
           }
-          loadProgress();
-          if (res.user && res.user.nick) {
-            profile.nick = res.user.nick;
-            saveProgress();
-          }
-          renderAuthModalState();
-          showToast(authMode === 'login' ? `Добро пожаловать, ${profile.nick}!` : `Аккаунт ${profile.nick} создан!`);
         });
       }
 
@@ -9787,6 +9908,8 @@
           showToast('Вы вышли из аккаунта');
         });
       }
+
+      syncQuickAccountBtn();
 
       window.addEventListener('storage', (e) => {
         if (e.key === SAVE_KEY || (window.SchrebaAuth && e.key === window.SchrebaAuth.SESSION_KEY)) {
