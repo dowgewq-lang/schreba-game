@@ -14,11 +14,16 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d0914'/%3E%3Cpath d='M8 12h11v7a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5v-7Zm11 2h2a3 3 0 0 1 0 6h-2' fill='none' stroke='%23a855f7' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css" />
-  <script src="./game/auth.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css?v=3" />
+  <script src="./game/auth.js?v=3"></script>
 </head>
 <body>
+  <div class="ambient-motion" aria-hidden="true">
+    <span class="ambient-orb orb-a"></span>
+    <span class="ambient-orb orb-b"></span>
+  </div>
+
   <header class="site-header">
     <div class="container nav-inner">
       <a href="#play" class="brand" id="navBrand">
@@ -31,7 +36,7 @@
             <line x1="14" y1="2" x2="14" y2="4" />
           </svg>
         </span>
-        <span>Schreba Game</span>
+        <span class="brand-text">SCHREBA<span class="brand-accent">.GAME</span></span>
       </a>
       <nav class="nav-links" aria-label="Навигация по сайту">
         <a href="#modes" class="nav-link" id="navModes">Режимы</a>
@@ -42,10 +47,27 @@
       <div class="nav-actions">
         <a href="#play" class="nav-btn nav-btn-primary" id="navPlay">Играть</a>
         <a href="./schreba-game-debug.apk" download="schreba-game.apk" class="nav-btn nav-btn-apk" id="navApk">Скачать APK</a>
-        <button type="button" class="nav-btn" id="navAuthBtn">Вход / Регистрация</button>
+        <button type="button" class="nav-btn nav-btn-auth" id="navAuthBtn">Вход / Регистрация</button>
       </div>
     </div>
   </header>
+
+  <div class="motion-ticker" aria-hidden="true">
+    <div class="ticker-track">
+      <span>3D OPEN WORLD</span><i class="ticker-dot"></i>
+      <span>БОСС ЗВОРОЧИВ</span><i class="ticker-dot"></i>
+      <span>КРОСС-ПЛЕЙ САЙТ ↔ APK</span><i class="ticker-dot"></i>
+      <span>ОНЛАЙН-КОМНАТЫ 4G/5G</span><i class="ticker-dot"></i>
+      <span>10 СКИНОВ + 10 РАНГОВ</span><i class="ticker-dot"></i>
+      <span>16 ДОСТИЖЕНИЙ</span><i class="ticker-dot"></i>
+      <span>3D OPEN WORLD</span><i class="ticker-dot"></i>
+      <span>БОСС ЗВОРОЧИВ</span><i class="ticker-dot"></i>
+      <span>КРОСС-ПЛЕЙ САЙТ ↔ APK</span><i class="ticker-dot"></i>
+      <span>ОНЛАЙН-КОМНАТЫ 4G/5G</span><i class="ticker-dot"></i>
+      <span>10 СКИНОВ + 10 РАНГОВ</span><i class="ticker-dot"></i>
+      <span>16 ДОСТИЖЕНИЙ</span><i class="ticker-dot"></i>
+    </div>
+  </div>
 
   <main>
     <!-- Hero / Embedded Game Stage -->
@@ -53,7 +75,8 @@
       <div class="container">
         <div class="stage-header">
           <div class="stage-title-group">
-            <h1 class="stage-title">Schreba Game</h1>
+            <div class="editorial-kicker"><span class="live-dot"></span>01 / ОФИЦИАЛЬНАЯ АРЕНА · WEB &amp; ANDROID</div>
+            <h1 class="stage-title">SCHREBA <span class="title-accent">GAME</span></h1>
             <p class="stage-subtitle">3D открытый мир, Босс Зворочив, аркада с капучино, дуэли 1v1 и онлайн-комнаты на сайте и в Android APK.</p>
           </div>
 
@@ -130,7 +153,8 @@
       <div class="container">
         <div class="section-head">
           <div>
-            <h2 class="section-title">Игровые режимы</h2>
+            <div class="editorial-kicker">02 / ИГРОВЫЕ РЕЖИМЫ</div>
+            <h2 class="section-title">ИГРОВЫЕ РЕЖИМЫ</h2>
             <p class="section-lead">Четыре режима игры — 3D открытый мир с сюжетом, битва с Боссом Зворочивым, аркада с капучино и рейтинговые дуэли 1v1.</p>
           </div>
         </div>
@@ -220,7 +244,8 @@
       <div class="container">
         <div class="section-head">
           <div>
-            <h2 class="section-title">Коллекция скинов</h2>
+            <div class="editorial-kicker">03 / КОЛЛЕКЦИЯ СКИНОВ</div>
+            <h2 class="section-title">КОЛЛЕКЦИЯ СКИНОВ</h2>
             <p class="section-lead">10 встроенных образов Жребы на Galaxy Toilet с индивидуальной аурой и цветом реактивного пламени.</p>
           </div>
           <div class="filter-bar" role="group" aria-label="Фильтр скинов по редкости">
@@ -344,6 +369,6 @@
     </div>
   </div>
 
-  <script src="./app.js"></script>
+  <script src="./app.js?v=3"></script>
 </body>
 </html>

@@ -633,4 +633,23 @@
       updateAuthUI();
     }
   }, 2000);
+
+  // Kinetic scroll-reveal motion
+  const revealTargets = Array.from(document.querySelectorAll('.mode-card, .panel, .crossplay-banner'));
+  if ('IntersectionObserver' in window && revealTargets.length) {
+    const io = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('is-visible');
+          io.unobserve(entry.target);
+        }
+      }
+    }, { threshold: 0.08, rootMargin: '0px 0px -30px 0px' });
+
+    revealTargets.forEach((el, idx) => {
+      el.classList.add('reveal-up');
+      el.style.transitionDelay = Math.min(idx * 55, 220) + 'ms';
+      io.observe(el);
+    });
+  }
 })();
