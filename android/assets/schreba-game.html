@@ -19,7 +19,7 @@
   <title>Schreba Game — Игровое меню</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
   <script src="./auth.js"></script>
   <style>
     * {
@@ -379,13 +379,14 @@
       const modalCancelBtn = document.getElementById('modalCancelBtn');
       const modalConfirmBtn = document.getElementById('modalConfirmBtn');
 
+      const IS_MOBILE_2D = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 0 && window.innerWidth < 1100);
       const BASE_H = 500;
       const horizonY = 392;
       let sceneW = 1000;
       let sceneH = BASE_H;
       let viewWidth = window.innerWidth || 1000;
       let viewHeight = window.innerHeight || 500;
-      let viewDpr = Math.min(window.devicePixelRatio || 1, 2);
+      let viewDpr = Math.min(window.devicePixelRatio || 1, IS_MOBILE_2D ? 1.2 : 2);
       let viewScale = 1;
       let viewOffsetX = 0;
       let viewOffsetY = 0;
@@ -394,7 +395,7 @@
         const rect = wrapper.getBoundingClientRect();
         viewWidth = Math.max(320, rect.width || window.innerWidth || 1000);
         viewHeight = Math.max(240, rect.height || window.innerHeight || 500);
-        viewDpr = Math.min(window.devicePixelRatio || 1, 2);
+        viewDpr = Math.min(window.devicePixelRatio || 1, IS_MOBILE_2D ? 1.2 : 2);
 
         canvas.width = Math.round(viewWidth * viewDpr);
         canvas.height = Math.round(viewHeight * viewDpr);
@@ -2021,12 +2022,12 @@
         const sil = getSil(sp, skin.color);
         const sil2 = getSil(sp, skin.color2);
         const d = o.off;
-        const offs = [[-d, 0], [d, 0], [0, -d], [0, d]];
+        const offs = IS_MOBILE_2D ? [[-d, 0], [d, 0]] : [[-d, 0], [d, 0], [0, -d], [0, d]];
         ctx.save();
-        ctx.globalAlpha = o.alpha;
-        ctx.shadowBlur = o.blur;
+        ctx.globalAlpha = IS_MOBILE_2D ? Math.min(1, o.alpha * 1.15) : o.alpha;
+        ctx.shadowBlur = IS_MOBILE_2D ? 0 : o.blur;
         for (let i = 0; i < offs.length; i++) {
-          ctx.shadowColor = i % 2 === 0 ? skin.color : skin.color2;
+          if (!IS_MOBILE_2D) ctx.shadowColor = i % 2 === 0 ? skin.color : skin.color2;
           ctx.drawImage(i % 2 === 0 ? sil : sil2, -drawW * 0.5 + offs[i][0], -drawH * 0.5 + offs[i][1], drawW, drawH);
         }
         ctx.restore();
@@ -8900,10 +8901,10 @@
         for (const item of layout.navItems) {
           boxes.push({
             id: item.id,
-            x: item.cx - 36,
-            y: 406,
-            w: 72,
-            h: 66,
+            x: item.cx - 48,
+            y: 394,
+            w: 96,
+            h: 106,
             cursor: 'pointer'
           });
         }
@@ -9060,9 +9061,11 @@
       canvas.addEventListener('pointerup', (e) => {
         const pos = toLogicalPos(e.clientX, e.clientY);
         let swipeHandled = false;
+        let tapDist = 0;
         if (dragState) {
           const dx = pos.x - dragState.x;
           const dy = pos.y - dragState.y;
+          tapDist = Math.hypot(dx, dy);
           if (skinsScreen.active && skinsScreen.tab === 'skins' && Math.abs(dx) > 60 && Math.abs(dy) < 50) {
             setSkinPage(skinsScreen.page + (dx < 0 ? 1 : -1));
             swipeHandled = true;
@@ -9077,6 +9080,10 @@
         }
         const hit = findHitbox(pos.x, pos.y);
         if (hit && hit.id === pressedId) {
+          triggerAction(hit.id);
+        } else if (pressedId && tapDist < 26) {
+          triggerAction(pressedId);
+        } else if (!pressedId && hit && tapDist < 18) {
           triggerAction(hit.id);
         }
         pressedId = null;

@@ -923,8 +923,9 @@ import { Peer } from 'peerjs';
   // Three.js Scene Setup & Open World Construction
   // =========================================================================
   const container = document.getElementById('worldCanvasWrap');
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const IS_MOBILE_3D = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 0 && window.innerWidth < 1100);
+  const renderer = new THREE.WebGLRenderer({ antialias: !IS_MOBILE_3D, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_MOBILE_3D ? 1.15 : 1.75));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.15;
