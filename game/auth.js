@@ -135,11 +135,13 @@
     return { ok: true, nick: cleanNick, normNick: normalizeNick(cleanNick), password: cleanPass };
   }
 
+  const DEFAULT_CLOUD_API = 'https://schreba-game-m27u.onrender.com';
+
   function getApiBase() {
     if (typeof global.SCHREBA_API_URL === 'string' && global.SCHREBA_API_URL.trim()) {
       return global.SCHREBA_API_URL.trim().replace(/\/+$/, '');
     }
-    return '';
+    return DEFAULT_CLOUD_API;
   }
 
   function readActiveProgress() {
