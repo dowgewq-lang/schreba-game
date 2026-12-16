@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Schreba: open world — Видео 20 сек</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231b1613'/%3E%3Cpolygon points='12,9 24,16 12,23' fill='%23e2a447'/%3E%3C/svg%3E" />
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; min-height: 100vh;
+      background: #120f0d; color: #f4ede2;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 20px; }
+    .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+    h1 { margin: 0; font-size: clamp(1.2rem, 2.2vw, 1.65rem); font-weight: 900; }
+    p { margin: 4px 0 0; font-size: 0.88rem; color: #a69889; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 8px 14px; border-radius: 10px; text-decoration: none;
+      border: 1px solid rgba(244,237,226,0.14); background: #241e1a; color: #f4ede2;
+      font-size: 0.85rem; font-weight: 700;
+    }
+    .btn-primary { background: #e2a447; color: #17110b; border-color: transparent; }
+    .player-card {
+      background: #08040f; border: 1px solid rgba(244,237,226,0.12);
+      border-radius: 16px; overflow: hidden;
+      box-shadow: 0 24px 60px -20px rgba(0,0,0,0.85);
+    }
+    video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #05020a; }
+    .timeline-note {
+      padding: 12px 16px; background: #1b1613; font-size: 0.84rem; color: #c9beb0;
+      display: flex; flex-wrap: wrap; gap: 10px 18px;
+    }
+    .timeline-note b { color: #e2a447; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="head">
+      <div>
+        <h1>Schreba: open world — Видеообзор 3D-мира (20 сек)</h1>
+        <p>Реальная запись живого 3D-геймплея по всем 5 биомам и новым 3D-героям.</p>
+      </div>
+      <div class="actions">
+        <a href="./schreba-open-world-20s.webm" download class="btn">⬇ Скачать WebM</a>
+        <a href="./game/open-world.html" class="btn btn-primary">Играть в 3D-мир</a>
+        <a href="./index.html" class="btn">← На мини-сайт</a>
+      </div>
+    </div>
+
+    <div class="player-card">
+      <video src="./schreba-open-world-20s.webm" controls autoplay loop muted playsinline></video>
+      <div class="timeline-note">
+        <span><b>0:00–0:04</b> Площадь Капучино и Бариста Капуч</span>
+        <span><b>0:04–0:08</b> Ночной Неон-Сити и Кибер-Бин</span>
+        <span><b>0:08–0:12</b> Ледяной Хребет и Леди Фрост</span>
+        <span><b>0:12–0:16</b> Долина Обжарки и Мастер Эспрессо</span>
+        <span><b>0:16–0:20</b> Лапшичная Цитадель и 3D Босс Зворочив</span>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

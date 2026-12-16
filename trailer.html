@@ -1,0 +1,1484 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Schreba Game — Официальный трейлер (80 сек)</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231b1613'/%3E%3Cpolygon points='12,9 24,16 12,23' fill='%23e2a447'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #120f0d;
+      --surface: #1b1613;
+      --surface-2: #241e1a;
+      --ink: #f4ede2;
+      --muted: #a69889;
+      --accent: #e2a447;
+      --accent-hover: #ebb45f;
+      --border: rgba(244, 237, 226, 0.1);
+      --border-hover: rgba(244, 237, 226, 0.22);
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .page {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 18px 20px 32px;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .title-wrap h1 {
+      margin: 0;
+      font-family: 'Montserrat', sans-serif;
+      font-size: clamp(1.2rem, 2.2vw, 1.65rem);
+      font-weight: 900;
+      letter-spacing: -0.02em;
+    }
+    .title-wrap p {
+      margin: 3px 0 0;
+      font-size: 0.86rem;
+      color: var(--muted);
+    }
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--ink);
+      font: 600 0.84rem/1.2 'Inter', sans-serif;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .btn:hover {
+      background: #2e2620;
+      border-color: var(--border-hover);
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: #17110b;
+      border-color: transparent;
+      font-weight: 700;
+    }
+    .btn-primary:hover {
+      background: var(--accent-hover);
+    }
+    .cinema-shell {
+      background: #08040f;
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      overflow: hidden;
+      box-shadow: 0 28px 60px -20px rgba(0, 0, 0, 0.85);
+    }
+    .canvas-box {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #05020a;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .loading-veil {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(5, 2, 10, 0.85);
+      color: var(--ink);
+      font-weight: 700;
+      font-size: 0.95rem;
+      transition: opacity 0.25s ease;
+    }
+    .loading-veil.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .controls {
+      padding: 12px 16px 14px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .timeline-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .time-label {
+      font-variant-numeric: tabular-nums;
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--ink);
+      min-width: 82px;
+    }
+    .scrubber {
+      flex: 1;
+      accent-color: var(--accent);
+      cursor: pointer;
+      height: 6px;
+    }
+    .controls-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .btn-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .chapter-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-top: 14px;
+    }
+    .chap-btn {
+      padding: 6px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      font: 600 0.78rem/1.2 'Inter', sans-serif;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .chap-btn:hover {
+      color: var(--ink);
+      border-color: var(--border-hover);
+    }
+    .chap-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #17110b;
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <div class="title-wrap">
+        <h1>Schreba Game — Трейлер (80 секунд)</h1>
+        <p>Пошаговый анимированный обзор всех режимов, навыков, скинов, рангов и битвы с Боссом Зворочивым.</p>
+      </div>
+      <div class="top-actions">
+        <a href="./index.html" class="btn" id="btnBackSite">← На мини-сайт</a>
+        <a href="./game/schreba-game.html" class="btn btn-primary" id="btnPlayGame">Играть сейчас</a>
+      </div>
+    </header>
+
+    <section class="cinema-shell" id="cinemaShell">
+      <div class="canvas-box">
+        <canvas id="trailerCanvas" width="1280" height="720"></canvas>
+        <div id="loadingVeil" class="loading-veil">Загрузка оригинальной графики Schreba Game…</div>
+      </div>
+
+      <div class="controls">
+        <div class="timeline-row">
+          <span class="time-label" id="timeDisplay">0:00 / 1:20</span>
+          <input type="range" id="scrubber" class="scrubber" min="0" max="80" step="0.05" value="0" aria-label="Таймлайн трейлера" />
+        </div>
+        <div class="controls-row">
+          <div class="btn-group">
+            <button type="button" class="btn btn-primary" id="btnPlayPause">⏸ Пауза</button>
+            <button type="button" class="btn" id="btnRestart">↺ Сначала</button>
+            <button type="button" class="btn" id="btnAudio">🔇 Звук выкл</button>
+          </div>
+          <div class="btn-group">
+            <button type="button" class="btn" id="btnRecord">⬇ Записать WebM</button>
+            <button type="button" class="btn" id="btnFullscreen">⛶ На весь экран</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="chapter-bar" id="chapterBar" aria-label="Главы трейлера"></div>
+  </div>
+
+  <script src="./schreba-images.js"></script>
+  <script>
+  (function () {
+    'use strict';
+
+    const DURATION = 80.0;
+    const W = 1280;
+    const H = 720;
+
+    const CHAPTERS = [
+      { id: 'intro',     start: 0,  end: 8,  label: '1. Интро' },
+      { id: 'modes',     start: 8,  end: 18, label: '2. Режимы' },
+      { id: 'capp',      start: 18, end: 30, label: '3. Капучино' },
+      { id: 'skills',    start: 30, end: 42, label: '4. Навыки и задания' },
+      { id: 'skins',     start: 42, end: 52, label: '5. 10 Скинов' },
+      { id: 'ranked',    start: 52, end: 62, label: '6. Дуэли и ранги' },
+      { id: 'boss',      start: 62, end: 74, label: '7. Босс Зворочив' },
+      { id: 'outro',     start: 74, end: 80, label: '8. Финал' }
+    ];
+
+    const SKINS_META = [
+      { id: 'original', name: 'Оригинальный', rarity: 'ОБЫЧНЫЙ', color: '#e879f9', price: 'Бесплатно' },
+      { id: 'camo', name: 'Камуфляж', rarity: 'ОБЫЧНЫЙ', color: '#4ade80', price: '600 мон.' },
+      { id: 'cyber', name: 'Киберпанк', rarity: 'РЕДКИЙ', color: '#22d3ee', price: '1 500 мон.' },
+      { id: 'rocker', name: 'Рокер', rarity: 'РЕДКИЙ', color: '#fb923c', price: '1 800 мон.' },
+      { id: 'ice', name: 'Ледяной', rarity: 'ЭПИЧЕСКИЙ', color: '#7dd3fc', price: '3 000 мон.' },
+      { id: 'magma', name: 'Магма', rarity: 'ЭПИЧЕСКИЙ', color: '#f97316', price: '3 500 мон.' },
+      { id: 'royal', name: 'Королевский', rarity: 'ЛЕГЕНДАРНЫЙ', color: '#facc15', price: '5 500 мон.' },
+      { id: 'galaxy', name: 'Галактика', rarity: 'ЛЕГЕНДАРНЫЙ', color: '#a78bfa', price: '6 500 мон.' },
+      { id: 'ghost', name: 'Кибер-Призрак', rarity: 'МИФИЧЕСКИЙ', color: '#4ade80', price: '10 000 мон.' },
+      { id: 'void', name: 'Пустота', rarity: 'МИФИЧЕСКИЙ', color: '#8b5cf6', price: '12 000 мон.' }
+    ];
+
+    const RANKS_META = [
+      { id: 'bronze', name: 'Бронза', mmr: '0', color: '#d08a5a' },
+      { id: 'silver', name: 'Серебро', mmr: '500', color: '#cbd5e1' },
+      { id: 'gold', name: 'Золото', mmr: '1 000', color: '#facc15' },
+      { id: 'platinum', name: 'Платина', mmr: '1 500', color: '#67e8f9' },
+      { id: 'diamond', name: 'Алмаз', mmr: '2 000', color: '#60a5fa' },
+      { id: 'cosmos', name: 'Космос', mmr: '2 600', color: '#818cf8' },
+      { id: 'galaxy', name: 'Галактика', mmr: '3 200', color: '#c084fc' },
+      { id: 'master', name: 'Мастер', mmr: '3 900', color: '#fb923c' },
+      { id: 'grandmaster', name: 'Грандмастер', mmr: '4 600', color: '#ef4444' },
+      { id: 'legend', name: 'Легенда', mmr: '5 400+', color: '#fde047' }
+    ];
+
+    const canvas = document.getElementById('trailerCanvas');
+    const ctx = canvas.getContext('2d');
+    const loadingVeil = document.getElementById('loadingVeil');
+    const timeDisplay = document.getElementById('timeDisplay');
+    const scrubber = document.getElementById('scrubber');
+    const btnPlayPause = document.getElementById('btnPlayPause');
+    const btnRestart = document.getElementById('btnRestart');
+    const btnAudio = document.getElementById('btnAudio');
+    const btnRecord = document.getElementById('btnRecord');
+    const btnFullscreen = document.getElementById('btnFullscreen');
+    const cinemaShell = document.getElementById('cinemaShell');
+    const chapterBar = document.getElementById('chapterBar');
+
+    // Pre-computed deterministic stars
+    const STARS = [];
+    for (let i = 0; i < 110; i++) {
+      STARS.push({
+        x: ((i * 197.3) % W),
+        y: ((i * 89.7) % H),
+        r: 0.8 + (i % 4) * 0.55,
+        spd: 14 + (i % 7) * 9,
+        ph: i * 1.13
+      });
+    }
+
+    // Loaded Image objects
+    const IMG = {
+      hero: null,
+      banner: null,
+      bannerRanked: null,
+      bannerBoss: null,
+      bossZvorochiv: null,
+      skins: {},
+      ranks: {}
+    };
+
+    let assetsReady = false;
+    let playing = true;
+    let t = 0;
+    let lastNow = null;
+    let audioOn = false;
+    let audioCtx = null;
+    let audioTimer = null;
+    let beatStep = 0;
+    let recorder = null;
+    let recChunks = [];
+
+    // Chapter buttons
+    const chapButtons = CHAPTERS.map((ch) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chap-btn';
+      b.textContent = ch.label;
+      b.dataset.start = String(ch.start);
+      b.addEventListener('click', () => {
+        t = ch.start;
+        playing = true;
+        updatePlayBtn();
+      });
+      chapterBar.appendChild(b);
+      return b;
+    });
+
+    function loadImg(src) {
+      return new Promise((resolve) => {
+        if (!src) return resolve(null);
+        const im = new Image();
+        im.onload = () => resolve(im);
+        im.onerror = () => resolve(null);
+        im.src = src;
+      });
+    }
+
+    async function hydrateAssetsFromBridge() {
+      const srcObj = window.SCHREBA_IMAGES;
+      if (!srcObj || !srcObj.hero) {
+        loadingVeil.textContent = 'Не удалось загрузить ресурсы игры.';
+        return;
+      }
+
+      const jobs = [];
+      jobs.push(loadImg(srcObj.hero).then((im) => { IMG.hero = im; IMG.skins.original = im; }));
+      jobs.push(loadImg(srcObj.banner).then((im) => { IMG.banner = im; }));
+      jobs.push(loadImg(srcObj.bannerRanked).then((im) => { IMG.bannerRanked = im; }));
+      jobs.push(loadImg(srcObj.bannerBoss).then((im) => { IMG.bannerBoss = im; }));
+      jobs.push(loadImg(srcObj.bossZvorochiv).then((im) => { IMG.bossZvorochiv = im; }));
+
+      if (srcObj.skins) {
+        for (const k of Object.keys(srcObj.skins)) {
+          jobs.push(loadImg(srcObj.skins[k]).then((im) => { IMG.skins[k] = im; }));
+        }
+      }
+      if (srcObj.ranks) {
+        for (const k of Object.keys(srcObj.ranks)) {
+          jobs.push(loadImg(srcObj.ranks[k]).then((im) => { IMG.ranks[k] = im; }));
+        }
+      }
+
+      await Promise.all(jobs);
+      assetsReady = true;
+      loadingVeil.classList.add('hidden');
+    }
+
+    // =========================================================================
+    // Procedural Synthwave Soundtrack (Web Audio API)
+    // =========================================================================
+    function ensureAudio() {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }
+
+    function playNote(freq, dur, type, vol, slideTo) {
+      if (!audioOn || !audioCtx || !playing) return;
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type || 'sawtooth';
+      osc.frequency.setValueAtTime(freq, now);
+      if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, now + dur);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(vol, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + dur + 0.02);
+    }
+
+    function startSoundtrackLoop() {
+      if (audioTimer) return;
+      const bassNormal = [110, 110, 130.8, 146.8, 98, 98, 130.8, 123.5];
+      const bassBoss = [82.4, 82.4, 98, 82.4, 110, 98, 92.5, 82.4];
+      const leadNotes = [440, 523.25, 659.25, 587.33, 523.25, 659.25, 783.99, 659.25];
+
+      audioTimer = setInterval(() => {
+        if (!audioOn || !playing || !audioCtx) return;
+        const isBoss = t >= 62 && t < 74;
+        const step = beatStep % 8;
+        const bassArr = isBoss ? bassBoss : bassNormal;
+        // Kick on even beats
+        if (step % 2 === 0) playNote(130, 0.14, 'sine', 0.14, 38);
+        // Synth bass
+        playNote(bassArr[step], 0.19, isBoss ? 'sawtooth' : 'triangle', isBoss ? 0.075 : 0.065);
+        // Arp lead
+        if (t >= 8 && (step % 2 === 1 || isBoss)) {
+          const mul = isBoss ? 1.12 : 1.0;
+          playNote(leadNotes[(beatStep * 3) % leadNotes.length] * mul, 0.13, 'square', 0.028);
+        }
+        beatStep++;
+      }, 210);
+    }
+
+    // =========================================================================
+    // Math & Drawing Helpers
+    // =========================================================================
+    function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+    function easeOutCubic(x) { return 1 - Math.pow(1 - clamp(x, 0, 1), 3); }
+    function easeOutBack(x) {
+      const c1 = 1.70158, c3 = c1 + 1;
+      const p = clamp(x, 0, 1);
+      return 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2);
+    }
+
+    function rr(x, y, w, h, r) {
+      const rad = Math.min(r, w * 0.5, h * 0.5);
+      ctx.beginPath();
+      ctx.moveTo(x + rad, y);
+      ctx.lineTo(x + w - rad, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+      ctx.lineTo(x + w, y + h - rad);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+      ctx.lineTo(x + rad, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+      ctx.lineTo(x, y + rad);
+      ctx.quadraticCurveTo(x, y, x + rad, y);
+      ctx.closePath();
+    }
+
+    function drawCover(img, x, y, w, h, alignY) {
+      if (!img) return;
+      const iw = img.naturalWidth, ih = img.naturalHeight;
+      const ta = w / h, sa = iw / ih;
+      let sw, sh, sx, sy;
+      if (sa > ta) {
+        sh = ih; sw = ih * ta; sx = (iw - sw) * 0.5; sy = 0;
+      } else {
+        sw = iw; sh = iw / ta; sx = 0; sy = (ih - sh) * (alignY === undefined ? 0.45 : alignY);
+      }
+      ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
+    }
+
+    function drawContain(img, cx, cy, maxW, maxH) {
+      if (!img) return;
+      const iw = img.naturalWidth, ih = img.naturalHeight;
+      const sc = Math.min(maxW / iw, maxH / ih);
+      const dw = iw * sc, dh = ih * sc;
+      ctx.drawImage(img, cx - dw * 0.5, cy - dh * 0.5, dw, dh);
+    }
+
+    function drawBackdrop(tNow, tintTop, tintBot) {
+      const g = ctx.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, tintTop || '#1c0836');
+      g.addColorStop(0.65, '#0b0416');
+      g.addColorStop(1, tintBot || '#05020a');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
+
+      // Moving stars
+      for (const s of STARS) {
+        const y = (s.y + tNow * s.spd) % H;
+        const a = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(tNow * 2.5 + s.ph));
+        ctx.fillStyle = 'rgba(244, 237, 255, ' + a.toFixed(2) + ')';
+        ctx.beginPath();
+        ctx.arc(s.x, y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function drawBannerCaption(kicker, title, subtitle, alpha) {
+      ctx.save();
+      ctx.globalAlpha = clamp(alpha, 0, 1);
+      // Top-left editorial pill
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#e2a447';
+      ctx.font = '800 15px "Inter", sans-serif';
+      ctx.fillText(kicker.toUpperCase(), 44, 48);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 34px "Montserrat", sans-serif';
+      ctx.shadowColor = 'rgba(0,0,0,0.65)';
+      ctx.shadowBlur = 14;
+      ctx.fillText(title, 44, 84);
+      ctx.shadowBlur = 0;
+
+      if (subtitle) {
+        ctx.fillStyle = 'rgba(243, 232, 255, 0.84)';
+        ctx.font = '600 16px "Inter", sans-serif';
+        ctx.fillText(subtitle, 44, 118);
+      }
+      ctx.restore();
+    }
+
+    function drawCup(x, y, scale, golden) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(scale, scale);
+      ctx.shadowColor = golden ? '#facc15' : '#c084fc';
+      ctx.shadowBlur = golden ? 18 : 10;
+      ctx.fillStyle = golden ? '#eab308' : '#7e22ce';
+      ctx.beginPath();
+      ctx.moveTo(-10, -8); ctx.lineTo(10, -8); ctx.lineTo(7, 12); ctx.lineTo(-7, 12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = golden ? '#fef9c3' : '#f5d0fe';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      rr(-12, -13, 24, 5.5, 2.5);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.fillStyle = golden ? '#fef08a' : '#d8b4fe';
+      ctx.fillRect(-8.5, -1, 17, 5);
+      ctx.restore();
+    }
+
+    function drawNoodle(x, y, rot, bomb) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(rot);
+      if (bomb) {
+        ctx.shadowColor = 'rgba(239, 68, 68, 0.8)';
+        ctx.shadowBlur = 20;
+        ctx.beginPath();
+        ctx.arc(0, 0, 26, 0, Math.PI * 2);
+        const g = ctx.createRadialGradient(-5, -5, 4, 0, 0, 26);
+        g.addColorStop(0, '#fde68a'); g.addColorStop(0.55, '#f59e0b'); g.addColorStop(1, '#991b1b');
+        ctx.fillStyle = g;
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = '#dc2626';
+        ctx.beginPath();
+        ctx.arc(7, -6, 6, 0, Math.PI * 2);
+        ctx.arc(-7, 6, 5, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.shadowColor = 'rgba(250, 204, 21, 0.65)';
+        ctx.shadowBlur = 12;
+        ctx.lineCap = 'round';
+        for (let s = -1; s <= 1; s++) {
+          ctx.beginPath();
+          ctx.moveTo(s * 6, -18);
+          ctx.bezierCurveTo(s * 6 + 6, -6, s * 6 - 6, 6, s * 6, 18);
+          ctx.strokeStyle = s === 0 ? '#fef08a' : '#f59e0b';
+          ctx.lineWidth = s === 0 ? 3.8 : 2.8;
+          ctx.stroke();
+        }
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = '#dc2626';
+        ctx.beginPath();
+        ctx.arc(2, -4, 3.5, 0, Math.PI * 2);
+        ctx.arc(-3, 6, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // =========================================================================
+    // 8 Choreographed Scenes (0s → 80s)
+    // =========================================================================
+
+    // SCENE 1 (0-8s): Epic Intro
+    function drawSceneIntro(lt) {
+      drawBackdrop(lt, '#280a4a', '#06020d');
+      const p = easeOutCubic(lt / 1.4);
+      const bob = Math.sin(lt * 3.2) * 12;
+
+      // Radial spotlight behind hero
+      const rg = ctx.createRadialGradient(W * 0.5, H * 0.48, 20, W * 0.5, H * 0.48, 360);
+      rg.addColorStop(0, 'rgba(192, 132, 252, 0.42)');
+      rg.addColorStop(0.5, 'rgba(126, 34, 206, 0.16)');
+      rg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = rg;
+      ctx.fillRect(0, 0, W, H);
+
+      // Neon horizon line
+      ctx.strokeStyle = 'rgba(216, 180, 254, 0.55)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(0, H * 0.78);
+      ctx.lineTo(W, H * 0.78);
+      ctx.stroke();
+
+      // Hero blasting up
+      const hy = H * 1.1 - p * (H * 0.66) + bob;
+      ctx.save();
+      ctx.translate(W * 0.5, hy);
+      ctx.scale(0.75 + p * 0.35, 0.75 + p * 0.35);
+      // Jet exhaust glow
+      for (const nx of [-72, 76]) {
+        const fg = ctx.createRadialGradient(nx, 92, 4, nx, 122, 62);
+        fg.addColorStop(0, '#ffffff');
+        fg.addColorStop(0.35, '#e879f9');
+        fg.addColorStop(1, 'rgba(168, 85, 247, 0)');
+        ctx.fillStyle = fg;
+        ctx.beginPath();
+        ctx.arc(nx, 112 + Math.sin(lt * 35) * 8, 52, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      drawContain(IMG.hero, 0, 0, 320, 320);
+      ctx.restore();
+
+      // Kinetic title reveal
+      const tp = easeOutBack((lt - 1.2) / 0.8);
+      if (lt > 1.1) {
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.translate(W * 0.5, H * 0.82);
+        ctx.scale(tp, tp);
+        ctx.shadowColor = 'rgba(192, 132, 252, 0.85)';
+        ctx.shadowBlur = 28;
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 72px "Montserrat", sans-serif';
+        ctx.fillText('SCHREBA GAME', 0, -14);
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = '#e2a447';
+        ctx.font = '800 20px "Inter", sans-serif';
+        ctx.fillText('ОФИЦИАЛЬНЫЙ ТРЕЙЛЕР • АРКАДА • ДУЭЛИ 1v1 • БОСС-БОЙ', 0, 38);
+        ctx.restore();
+      }
+    }
+
+    // SCENE 2 (8-18s): Modes Showcase
+    function drawSceneModes(lt) {
+      drawBackdrop(lt + 8, '#1e0938', '#080312');
+      drawBannerCaption('Шаг 1 • Игровые режимы', 'Три ярких режима в одной игре', 'Переключайся между босс-боем, аркадой и рейтинговой лигой', easeOutCubic(lt / 0.7));
+
+      const cards = [
+        { img: IMG.bannerBoss, tag: 'БОСС-БОЙ', title: 'Босс Зворочив', d1: 'Уворачивайся от лапши и бей', d2: 'босса кофе и лазером из глаз', delay: 0.4, hi: lt >= 2.0 && lt < 4.5 },
+        { img: IMG.banner, tag: 'АРКАДА', title: 'Жреба ловит капучино', d1: 'Собирай золотые чашки,', d2: 'набивай комбо и задания', delay: 0.8, hi: lt >= 4.5 && lt < 7.2 },
+        { img: IMG.bannerRanked, tag: 'РЕЙТИНГ 1v1', title: 'Рейтинговая дуэль', d1: 'Сражайся за рейтинг MMR', d2: 'и дойди до ранга «Легенда»', delay: 1.2, hi: lt >= 7.2 }
+      ];
+
+      const cw = 372, ch = 460, gap = 28;
+      const startX = (W - (cw * 3 + gap * 2)) * 0.5;
+      const baseY = 175;
+
+      cards.forEach((c, i) => {
+        const p = easeOutCubic((lt - c.delay) / 0.75);
+        if (p <= 0) return;
+        const lift = c.hi ? -14 : 0;
+        const x = startX + i * (cw + gap);
+        const y = baseY + (1 - p) * 90 + lift;
+
+        ctx.save();
+        ctx.globalAlpha = p;
+        ctx.shadowColor = c.hi ? 'rgba(226, 164, 71, 0.65)' : 'rgba(147, 51, 234, 0.35)';
+        ctx.shadowBlur = c.hi ? 34 : 18;
+        rr(x, y, cw, ch, 20);
+        ctx.fillStyle = '#140824';
+        ctx.fill();
+        ctx.restore();
+
+        ctx.save();
+        ctx.globalAlpha = p;
+        rr(x, y, cw, ch, 20);
+        ctx.clip();
+        drawCover(c.img, x, y, cw, 275, 0.4);
+        const fade = ctx.createLinearGradient(0, y + 195, 0, y + 275);
+        fade.addColorStop(0, 'rgba(20, 8, 36, 0)');
+        fade.addColorStop(1, 'rgba(20, 8, 36, 1)');
+        ctx.fillStyle = fade;
+        ctx.fillRect(x, y + 195, cw, 80);
+
+        // Tag pill
+        rr(x + 16, y + 16, 118, 28, 999);
+        ctx.fillStyle = c.hi ? '#e2a447' : 'rgba(18, 8, 36, 0.85)';
+        ctx.fill();
+        ctx.fillStyle = c.hi ? '#17110b' : '#f3e8ff';
+        ctx.font = '800 12px "Inter", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(c.tag, x + 75, y + 30);
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 22px "Montserrat", sans-serif';
+        ctx.fillText(c.title, x + 20, y + 312);
+
+        ctx.fillStyle = 'rgba(233, 213, 255, 0.82)';
+        ctx.font = '500 14px "Inter", sans-serif';
+        ctx.fillText(c.d1, x + 20, y + 348);
+        ctx.fillText(c.d2, x + 20, y + 368);
+
+        // Play button
+        rr(x + 20, y + ch - 58, cw - 40, 40, 12);
+        ctx.fillStyle = c.hi ? '#e2a447' : '#9333ea';
+        ctx.fill();
+        ctx.fillStyle = c.hi ? '#17110b' : '#ffffff';
+        ctx.font = '900 16px "Montserrat", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('ИГРАТЬ', x + cw * 0.5, y + ch - 38);
+        ctx.restore();
+
+        ctx.save();
+        ctx.globalAlpha = p;
+        rr(x, y, cw, ch, 20);
+        ctx.strokeStyle = c.hi ? '#e2a447' : 'rgba(192, 132, 252, 0.45)';
+        ctx.lineWidth = c.hi ? 2.5 : 1.5;
+        ctx.stroke();
+        ctx.restore();
+      });
+    }
+
+    // SCENE 3 (18-30s): Cappuccino Catching Gameplay
+    function drawSceneCappuccino(lt) {
+      drawBackdrop(lt + 18, '#230b42', '#06020e');
+
+      // Arena floor line
+      ctx.strokeStyle = 'rgba(216, 180, 254, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(40, H - 72);
+      ctx.lineTo(W - 40, H - 72);
+      ctx.stroke();
+
+      // Choreographed hero movement catching cups
+      const hx = W * 0.5 + Math.sin(lt * 1.45) * 380 + Math.cos(lt * 2.9) * 90;
+      const hy = H - 148;
+
+      // Falling cups (deterministic choreography)
+      let caughtCount = Math.floor(lt * 3.4);
+      for (let i = 0; i < 14; i++) {
+        const phase = (lt * 0.65 + i * 0.27) % 1.0;
+        const cx = 140 + ((i * 213) % (W - 280));
+        const cy = 120 + phase * (H - 220);
+        const golden = (i % 4 === 0);
+        // Magnet pull towards hero near bottom
+        const pull = phase > 0.72 ? (phase - 0.72) / 0.28 : 0;
+        const fx = cx + (hx - cx) * pull * (Math.abs(cx - hx) < 260 ? 0.85 : 0.1);
+        drawCup(fx, cy, golden ? 1.55 : 1.3, golden);
+      }
+
+      // Magnet aura ring around Жреба
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(hx, hy, 115 + Math.sin(lt * 6) * 8, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(232, 121, 249, 0.28)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 8]);
+      ctx.stroke();
+      ctx.restore();
+
+      // Draw Жреба
+      ctx.save();
+      ctx.translate(hx, hy);
+      ctx.rotate(Math.cos(lt * 1.45) * 0.12);
+      drawContain(IMG.hero, 0, 0, 175, 175);
+      ctx.restore();
+
+      // Floating +3 / +1 popups
+      const popP = (lt * 2.2) % 1;
+      ctx.save();
+      ctx.globalAlpha = 1 - popP;
+      ctx.textAlign = 'center';
+      ctx.font = '900 28px "Montserrat", sans-serif';
+      ctx.fillStyle = '#fde047';
+      ctx.fillText('+3 ЗОЛОТАЯ!', hx, hy - 95 - popP * 55);
+      ctx.restore();
+
+      // Live Arcade HUD
+      drawBannerCaption('Шаг 2 • Аркада', 'Жреба ловит капучино', 'Лови обычные и золотые чашки (+3 очка) и удерживай серию комбо', 1);
+
+      // Score & Combo badge top-right
+      ctx.save();
+      rr(W - 320, 34, 276, 86, 16);
+      ctx.fillStyle = 'rgba(20, 8, 38, 0.85)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(226, 164, 71, 0.6)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#e2a447';
+      ctx.font = '900 32px "Montserrat", sans-serif';
+      ctx.fillText('СЧЁТ: ' + (caughtCount * 3), W - 298, 70);
+      ctx.fillStyle = '#f5d0fe';
+      ctx.font = '800 16px "Inter", sans-serif';
+      ctx.fillText('КОМБО x' + Math.min(30, 4 + caughtCount) + '  •  ♥♥♥♥♥', W - 298, 102);
+      ctx.restore();
+    }
+
+    // SCENE 4 (30-42s): Skills, Quests & Achievements
+    function drawSceneSkills(lt) {
+      drawBackdrop(lt + 30, '#190a32', '#06020d');
+      drawBannerCaption('Шаг 3 • Прокачка и прогресс', 'Навыки, задания и 12 достижений', 'Трать заработанные монеты на усиление Galaxy Toilet до 5 уровня', easeOutCubic(lt / 0.6));
+
+      const skills = [
+        { name: 'Магнит для капучино', bonus: '+52% радиус подбора', col: '#e879f9' },
+        { name: 'Турбо-тяга Galaxy Toilet', bonus: '+48% скорость полёта', col: '#38bdf8' },
+        { name: 'Двойной эспрессо', bonus: '+10% шанс золотых чашек', col: '#facc15' },
+        { name: 'Запасная кружка', bonus: '25% спасение без потери жизни', col: '#4ade80' }
+      ];
+
+      // Left column: 4 Skills leveling up 1 -> 5
+      skills.forEach((sk, i) => {
+        const p = easeOutCubic((lt - 0.3 - i * 0.25) / 0.6);
+        const x = 44, y = 175 + i * 118, w = 640, h = 102;
+        const lv = Math.min(5, 1 + Math.floor(clamp((lt - 1.2 - i * 0.6) / 1.1, 0, 4)));
+
+        ctx.save();
+        ctx.globalAlpha = p;
+        rr(x, y, w, h, 16);
+        ctx.fillStyle = 'rgba(28, 13, 52, 0.88)';
+        ctx.fill();
+        ctx.strokeStyle = lv === 5 ? '#e2a447' : 'rgba(192, 132, 252, 0.35)';
+        ctx.lineWidth = lv === 5 ? 2 : 1.3;
+        ctx.stroke();
+
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '800 20px "Montserrat", sans-serif';
+        ctx.fillText(sk.name, x + 22, y + 32);
+
+        ctx.fillStyle = sk.col;
+        ctx.font = '700 14px "Inter", sans-serif';
+        ctx.fillText(sk.bonus, x + 22, y + 58);
+
+        // 5 level segments
+        for (let s = 0; s < 5; s++) {
+          rr(x + 22 + s * 64, y + 76, 54, 11, 5);
+          ctx.fillStyle = s < lv ? sk.col : 'rgba(255,255,255,0.14)';
+          ctx.fill();
+        }
+
+        // Level badge right
+        rr(x + w - 138, y + 28, 116, 46, 12);
+        ctx.fillStyle = lv === 5 ? '#e2a447' : '#7e22ce';
+        ctx.fill();
+        ctx.textAlign = 'center';
+        ctx.fillStyle = lv === 5 ? '#17110b' : '#ffffff';
+        ctx.font = '900 16px "Montserrat", sans-serif';
+        ctx.fillText(lv === 5 ? 'МАКС 5/5' : 'УР. ' + lv + '/5', x + w - 80, y + 52);
+        ctx.restore();
+      });
+
+      // Right column: Quests & Achievements card
+      const rp = easeOutCubic((lt - 1.5) / 0.8);
+      ctx.save();
+      ctx.globalAlpha = rp;
+      const rx = 716, ry = 175, rw = 520, rh = 456;
+      rr(rx, ry, rw, rh, 18);
+      ctx.fillStyle = 'rgba(24, 11, 44, 0.9)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(226, 164, 71, 0.45)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#e2a447';
+      ctx.font = '800 14px "Inter", sans-serif';
+      ctx.fillText('ЕЖЕДНЕВНЫЕ ЗАДАНИЯ И ДОСТИЖЕНИЯ', rx + 24, ry + 34);
+
+      const quests = [
+        { t: 'Кофеман — 30 чашек за игру', r: '+500 мон.' },
+        { t: 'Мастер комбо — комбо x15', r: '+750 мон.' },
+        { t: 'Безупречный полёт — 50 очков', r: '+1 500 мон.' },
+        { t: 'Золотая лихорадка — 10 золотых', r: '+1 000 мон.' }
+      ];
+      quests.forEach((q, i) => {
+        const qy = ry + 66 + i * 64;
+        const done = lt > 3.2 + i * 1.1;
+        rr(rx + 24, qy, rw - 48, 52, 12);
+        ctx.fillStyle = done ? 'rgba(34, 197, 94, 0.16)' : 'rgba(255, 255, 255, 0.05)';
+        ctx.fill();
+        ctx.strokeStyle = done ? 'rgba(74, 222, 128, 0.6)' : 'rgba(255, 255, 255, 0.1)';
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '600 14px "Inter", sans-serif';
+        ctx.fillText((done ? '✓ ' : '• ') + q.t, rx + 38, qy + 27);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#fde047';
+        ctx.font = '800 14px "Inter", sans-serif';
+        ctx.fillText(q.r, rx + rw - 38, qy + 27);
+        ctx.textAlign = 'left';
+      });
+
+      // Achievements counter at bottom of right panel
+      const achCount = Math.min(12, Math.floor(clamp((lt - 2.0) * 1.5, 0, 12)));
+      rr(rx + 24, ry + 340, rw - 48, 92, 14);
+      ctx.fillStyle = 'rgba(226, 164, 71, 0.14)';
+      ctx.fill();
+      ctx.fillStyle = '#fde047';
+      ctx.font = '900 28px "Montserrat", sans-serif';
+      ctx.fillText('🏆 ДОСТИЖЕНИЯ: ' + achCount + ' / 12', rx + 42, ry + 378);
+      ctx.fillStyle = 'rgba(243, 232, 255, 0.85)';
+      ctx.font = '600 14px "Inter", sans-serif';
+      ctx.fillText('Кофейный барон • Комбо-гуру • Золотая жила • Бессмертный', rx + 42, ry + 412);
+      ctx.restore();
+    }
+
+    // SCENE 5 (42-52s): 10 Skins Parade
+    function drawSceneSkins(lt) {
+      drawBackdrop(lt + 42, '#1d0838', '#06020d');
+      drawBannerCaption('Шаг 4 • Коллекция скинов', '10 уникальных скинов + до 12 своих', 'От обычного до мифического — каждый со своей аурой и пламенем', easeOutCubic(lt / 0.6));
+
+      // Continuous horizontal conveyor of all 10 real skins + active center spotlight
+      const activeIdx = Math.min(9, Math.floor(lt));
+      const activeSkin = SKINS_META[activeIdx];
+
+      // Center spotlight glow in active skin's color
+      const sg = ctx.createRadialGradient(W * 0.5, 420, 20, W * 0.5, 420, 310);
+      sg.addColorStop(0, activeSkin.color + '55');
+      sg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = sg;
+      ctx.fillRect(0, 0, W, H);
+
+      const spacing = 260;
+      const scrollX = lt * spacing;
+      for (let i = 0; i < SKINS_META.length; i++) {
+        const sk = SKINS_META[i];
+        const x = W * 0.5 + i * spacing - scrollX;
+        if (x < -220 || x > W + 220) continue;
+        const dist = Math.abs(x - W * 0.5);
+        const focus = clamp(1 - dist / 280, 0, 1);
+        const sc = 0.72 + focus * 0.42;
+        const cy = 415 - focus * 28 + Math.sin(lt * 3.5 + i) * 7;
+
+        ctx.save();
+        ctx.globalAlpha = 0.35 + focus * 0.65;
+        ctx.translate(x, cy);
+        ctx.scale(sc, sc);
+        rr(-108, -145, 216, 286, 20);
+        ctx.fillStyle = 'rgba(18, 7, 34, 0.92)';
+        ctx.fill();
+        ctx.strokeStyle = focus > 0.5 ? sk.color : 'rgba(255,255,255,0.16)';
+        ctx.lineWidth = focus > 0.5 ? 2.5 : 1.2;
+        ctx.stroke();
+
+        drawContain(IMG.skins[sk.id] || IMG.hero, 0, -28, 165, 165);
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = sk.color;
+        ctx.font = '800 11px "Inter", sans-serif';
+        ctx.fillText(sk.rarity, 0, 74);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 18px "Montserrat", sans-serif';
+        ctx.fillText(sk.name, 0, 98);
+        ctx.fillStyle = '#e2a447';
+        ctx.font = '700 13px "Inter", sans-serif';
+        ctx.fillText(sk.price, 0, 121);
+        ctx.restore();
+      }
+
+      // Bottom counter
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(243, 232, 255, 0.85)';
+      ctx.font = '700 15px "Inter", sans-serif';
+      ctx.fillText('Скин ' + (activeIdx + 1) + ' / 10  •  Плюс загрузка до 12 пользовательских скинов внутри игры', W * 0.5, H - 36);
+      ctx.restore();
+    }
+
+    // SCENE 6 (52-62s): Ranked 1v1 Duel & 10 Ranks Ladder
+    function drawSceneRanked(lt) {
+      drawBackdrop(lt + 52, '#140c36', '#05020d');
+      if (lt < 5.0) {
+        // Part A: Live 1v1 Duel action
+        drawBannerCaption('Шаг 5 • Рейтинговая дуэль 1v1', 'Сражайся за рейтинг MMR', 'Собирай орбы усилений и активируй ультимейт против соперника', 1);
+
+        const px = W * 0.5 + Math.sin(lt * 2.2) * 260;
+        const bx = W * 0.5 - Math.sin(lt * 1.9) * 240;
+
+        // Arena orbs
+        const orbs = [
+          { x: W * 0.3, y: H * 0.52, col: '#fbbf24', label: 'Скорость' },
+          { x: W * 0.5, y: H * 0.48, col: '#ef4444', label: 'Мощь' },
+          { x: W * 0.7, y: H * 0.53, col: '#38bdf8', label: 'Щит' }
+        ];
+        orbs.forEach((o, i) => {
+          const oy = o.y + Math.sin(lt * 4 + i) * 10;
+          ctx.save();
+          ctx.shadowColor = o.col; ctx.shadowBlur = 22;
+          ctx.beginPath(); ctx.arc(o.x, oy, 22, 0, Math.PI * 2);
+          ctx.fillStyle = o.col; ctx.fill();
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = '#ffffff'; ctx.font = '800 12px "Inter", sans-serif';
+          ctx.textAlign = 'center'; ctx.fillText(o.label, o.x, oy + 36);
+          ctx.restore();
+        });
+
+        // Coffee shots flying both ways
+        for (let i = 0; i < 4; i++) {
+          const sp = (lt * 1.6 + i * 0.25) % 1;
+          drawCup(px, H - 150 - sp * 380, 1.05, true);
+          drawCup(bx, 200 + sp * 380, 1.0, false);
+        }
+
+        // Opponent (top) & Player (bottom)
+        drawContain(IMG.skins.cyber || IMG.hero, bx, 200, 145, 145);
+        drawContain(IMG.skins.royal || IMG.hero, px, H - 135, 155, 155);
+
+        // Duel VS HUD
+        rr(W - 310, 34, 266, 70, 14);
+        ctx.fillStyle = 'rgba(18, 8, 36, 0.86)'; ctx.fill();
+        ctx.strokeStyle = '#60a5fa'; ctx.lineWidth = 1.6; ctx.stroke();
+        ctx.textAlign = 'center'; ctx.fillStyle = '#ffffff';
+        ctx.font = '900 22px "Montserrat", sans-serif';
+        ctx.fillText('ПОБЕДА  +45 MMR', W - 177, 70);
+      } else {
+        // Part B: 10 Ranks Ladder Rising to Legend!
+        const rt = lt - 5.0;
+        drawBannerCaption('Шаг 5 • Рейтинговая лига', '10 рангов: от Бронзы до Легенды', 'Крупные награды за каждый ранг — до +50 000 монет и титула «Легенда»', 1);
+
+        const mmrVal = Math.round(easeOutCubic(rt / 4.2) * 5400);
+        const curIdx = Math.min(9, Math.floor(easeOutCubic(rt / 4.2) * 10));
+
+        // 2 rows x 5 ranks grid
+        RANKS_META.forEach((rk, i) => {
+          const col = i % 5, row = Math.floor(i / 5);
+          const cw = 216, ch = 185, gap = 20;
+          const gx = (W - (cw * 5 + gap * 4)) * 0.5 + col * (cw + gap);
+          const gy = 175 + row * (ch + 20);
+          const unlocked = i <= curIdx;
+          const isCur = i === curIdx;
+
+          ctx.save();
+          ctx.globalAlpha = unlocked ? 1 : 0.32;
+          rr(gx, gy, cw, ch, 16);
+          ctx.fillStyle = isCur ? 'rgba(42, 20, 68, 0.96)' : 'rgba(18, 9, 32, 0.88)';
+          ctx.fill();
+          ctx.strokeStyle = isCur ? rk.color : 'rgba(255,255,255,0.14)';
+          ctx.lineWidth = isCur ? 2.6 : 1.2;
+          ctx.stroke();
+
+          drawContain(IMG.ranks[rk.id], gx + cw * 0.5, gy + 74, 108, 108);
+
+          ctx.textAlign = 'center';
+          ctx.fillStyle = rk.color;
+          ctx.font = '900 17px "Montserrat", sans-serif';
+          ctx.fillText(rk.name, gx + cw * 0.5, gy + 144);
+          ctx.fillStyle = 'rgba(243,232,255,0.8)';
+          ctx.font = '700 12.5px "Inter", sans-serif';
+          ctx.fillText(rk.mmr + ' MMR', gx + cw * 0.5, gy + 166);
+          ctx.restore();
+        });
+
+        // Live MMR bar bottom
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#fde047';
+        ctx.font = '900 24px "Montserrat", sans-serif';
+        ctx.fillText('ТЕКУЩИЙ РЕЙТИНГ: ' + mmrVal.toLocaleString('ru-RU') + ' MMR  •  ' + RANKS_META[curIdx].name.toUpperCase(), W * 0.5, H - 44);
+        ctx.restore();
+      }
+    }
+
+    // SCENE 7 (62-74s): BOSS ZVOROCHIV + 4 Combat Skills!
+    function drawSceneBoss(lt) {
+      drawBackdrop(lt + 62, '#3a0818', '#08020b');
+
+      // Night New York skyline silhouette
+      ctx.fillStyle = 'rgba(10, 4, 22, 0.72)';
+      for (let i = 0; i < 14; i++) {
+        const bw = Math.ceil(W / 14);
+        const bh = 110 + ((i * 67) % 160);
+        ctx.fillRect(i * bw, H - bh, bw - 5, bh);
+      }
+
+      if (lt < 1.8) {
+        // Dramatic Boss Banner Reveal
+        const p = easeOutCubic(lt / 0.7);
+        ctx.save();
+        ctx.globalAlpha = p;
+        drawCover(IMG.bannerBoss, 0, 0, W, H, 0.4);
+        ctx.fillStyle = 'rgba(15, 3, 12, 0.45)';
+        ctx.fillRect(0, 0, W, H);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#fb7185';
+        ctx.font = '900 22px "Inter", sans-serif';
+        ctx.fillText('⚠ НОВЫЙ РЕЖИМ • БОСС-БОЙ ⚠', W * 0.5, H * 0.42);
+        ctx.fillStyle = '#ffffff';
+        ctx.shadowColor = '#ef4444'; ctx.shadowBlur = 32;
+        ctx.font = '900 72px "Montserrat", sans-serif';
+        ctx.fillText('БОСС ЗВОРОЧИВ', W * 0.5, H * 0.52);
+        ctx.restore();
+        return;
+      }
+
+      const bt = lt - 1.8; // 0..10.2s live boss choreography
+      const bossHp = Math.max(0, Math.round(620 * (1 - clamp(bt / 9.2, 0, 1))));
+      const bossDead = bt >= 9.2;
+      const bossX = W * 0.5 + Math.sin(bt * 1.65) * 300;
+      const bossY = 185 + Math.sin(bt * 3.1) * 16;
+      const heroX = W * 0.5 + Math.sin(bt * 1.45) * 280;
+      const heroY = H - 145;
+
+      // Active skill choreography:
+      // 0..2.4s: Skill 1 Залп кофе
+      // 2.4..5.2s: Skill 2 Лазер из глаз
+      // 5.2..7.5s: Skill 3 Кофейный щит
+      // 7.5..10.2s: Skill 4 Взрыв пены -> Boss defeated!
+      const activeSk = bt < 2.4 ? 0 : bt < 5.2 ? 1 : bt < 7.5 ? 2 : 3;
+
+      // Spaghetti ropes from top to Boss
+      if (!bossDead) {
+        ctx.save();
+        ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(bossX - 160, 0); ctx.quadraticCurveTo(bossX - 105, bossY * 0.5, bossX - 60, bossY - 16);
+        ctx.moveTo(bossX + 160, 0); ctx.quadraticCurveTo(bossX + 105, bossY * 0.5, bossX + 60, bossY - 16);
+        ctx.stroke();
+        ctx.strokeStyle = '#fef08a'; ctx.lineWidth = 2.4; ctx.stroke();
+        ctx.restore();
+      }
+
+      // Foam Shockwave (Skill 4)
+      if (activeSk === 3) {
+        const wp = clamp((bt - 7.5) / 0.8, 0, 1);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(heroX, heroY, 30 + wp * 900, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(253, 224, 71, ' + (1 - wp).toFixed(2) + ')';
+        ctx.lineWidth = 14 * (1 - wp) + 2;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Boss Zvorochiv real cutout sprite
+      if (!bossDead) {
+        ctx.save();
+        ctx.translate(bossX, bossY);
+        ctx.rotate(Math.sin(bt * 3.1) * 0.08);
+        if (activeSk === 1 && Math.floor(bt * 12) % 2 === 0) ctx.filter = 'brightness(1.5)';
+        drawContain(IMG.bossZvorochiv, 0, 0, 220, 220);
+        ctx.filter = 'none';
+        if (activeSk === 3) {
+          ctx.fillStyle = '#fde047';
+          ctx.font = '900 20px "Montserrat", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('★ ОГЛУШЁН ★', 0, -108);
+        }
+        ctx.restore();
+      }
+
+      // Boss throwing NOODLES (until Foam Blast clears them!)
+      if (activeSk < 3) {
+        for (let i = 0; i < 6; i++) {
+          const np = (bt * 0.8 + i * 0.19) % 1;
+          const nx = bossX + (i - 2.5) * 95;
+          const ny = bossY + 55 + np * 430;
+          drawNoodle(nx, ny, bt * 4 + i, i === 2);
+        }
+      }
+
+      // Skill 1: Coffee Barrage fan
+      if (activeSk === 0 || activeSk === 2) {
+        for (let i = 0; i < 5; i++) {
+          const cp = (bt * 1.45) % 1;
+          const norm = (i - 2) * 0.45;
+          drawCup(heroX + norm * cp * 240, heroY - 50 - cp * 420, 1.3, true);
+        }
+      }
+
+      // Skill 2: Twin Red Eye Lasers!
+      if (activeSk === 1) {
+        ctx.save();
+        for (const ex of [-14, 14]) {
+          ctx.shadowColor = '#ef4444'; ctx.shadowBlur = 28;
+          ctx.strokeStyle = 'rgba(239, 68, 68, 0.82)'; ctx.lineWidth = 14;
+          ctx.beginPath(); ctx.moveTo(heroX + ex, heroY - 46); ctx.lineTo(heroX + ex * 0.4, 0); ctx.stroke();
+          ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 4;
+          ctx.beginPath(); ctx.moveTo(heroX + ex, heroY - 46); ctx.lineTo(heroX + ex * 0.4, 0); ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Hero Жреба + Shield bubble (Skill 3)
+      ctx.save();
+      ctx.translate(heroX, heroY);
+      drawContain(IMG.hero, 0, 0, 160, 160);
+      if (activeSk === 2) {
+        ctx.beginPath(); ctx.arc(0, 0, 92, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.18)'; ctx.fill();
+        ctx.strokeStyle = '#7dd3fc'; ctx.lineWidth = 3.5; ctx.stroke();
+      }
+      ctx.restore();
+
+      // Top Boss HP Bar
+      const bw = 540, bx = (W - bw) * 0.5;
+      ctx.save();
+      ctx.textAlign = 'left'; ctx.fillStyle = '#ffffff';
+      ctx.font = '900 18px "Montserrat", sans-serif';
+      ctx.fillText('БОСС ЗВОРОЧИВ', bx, 36);
+      ctx.textAlign = 'right'; ctx.fillStyle = '#fb923c';
+      ctx.font = '800 16px "Inter", sans-serif';
+      ctx.fillText(bossHp + ' / 620 HP', bx + bw, 36);
+      rr(bx, 48, bw, 20, 10);
+      ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fill();
+      if (bossHp > 0) {
+        rr(bx, 48, Math.max(20, bw * (bossHp / 620)), 20, 10);
+        const hg = ctx.createLinearGradient(bx, 0, bx + bw, 0);
+        hg.addColorStop(0, '#ef4444'); hg.addColorStop(1, '#fb923c');
+        ctx.fillStyle = hg; ctx.fill();
+      }
+      ctx.restore();
+
+      // 4 Active Skill Badges bottom-right (highlighting active skill)
+      const skMeta = [
+        { k: '1', n: 'Залп кофе', c: '#c084fc' },
+        { k: '2', n: 'Лазер', c: '#fb7185' },
+        { k: '3', n: 'Щит', c: '#38bdf8' },
+        { k: '4', n: 'Пена', c: '#facc15' }
+      ];
+      skMeta.forEach((sk, i) => {
+        const sx = W - 40 - (4 - i) * 104 + 10, sy = H - 92;
+        const isAct = i === activeSk;
+        ctx.save();
+        rr(sx, sy, 94, 68, 14);
+        ctx.fillStyle = isAct ? sk.c : 'rgba(20, 10, 36, 0.85)';
+        ctx.fill();
+        ctx.strokeStyle = isAct ? '#ffffff' : 'rgba(255,255,255,0.22)';
+        ctx.lineWidth = isAct ? 2.5 : 1.2;
+        ctx.stroke();
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = isAct ? '#12081e' : '#ffffff';
+        ctx.font = '900 13px "Montserrat", sans-serif';
+        ctx.fillText(sk.n, sx + 47, sy + 26);
+        ctx.font = '800 13px "Inter", sans-serif';
+        ctx.fillText('[' + sk.k + ']', sx + 47, sy + 48);
+        ctx.restore();
+      });
+
+      // Victory callout at end of Boss scene
+      if (bossDead) {
+        ctx.save();
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.shadowColor = '#facc15'; ctx.shadowBlur = 30;
+        ctx.fillStyle = '#fde047';
+        ctx.font = '900 56px "Montserrat", sans-serif';
+        ctx.fillText('БОСС ПОВЕРЖЕН!  +800 МОНЕТ', W * 0.5, H * 0.42);
+        ctx.restore();
+      }
+    }
+
+    // SCENE 8 (74-80s): Heroic Finale Outro
+    function drawSceneOutro(lt) {
+      drawBackdrop(lt + 74, '#260b44', '#06020d');
+      const p = easeOutCubic(lt / 0.9);
+
+      // Golden radial glow
+      const rg = ctx.createRadialGradient(W * 0.5, H * 0.42, 30, W * 0.5, H * 0.42, 420);
+      rg.addColorStop(0, 'rgba(226, 164, 71, 0.34)');
+      rg.addColorStop(0.55, 'rgba(147, 51, 234, 0.18)');
+      rg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = rg;
+      ctx.fillRect(0, 0, W, H);
+
+      // Flanking characters
+      ctx.save();
+      ctx.globalAlpha = p;
+      drawContain(IMG.skins.galaxy || IMG.hero, W * 0.24, H * 0.44 + Math.sin(lt * 2.5) * 10, 220, 220);
+      drawContain(IMG.bossZvorochiv, W * 0.76, H * 0.42 - Math.sin(lt * 2.7) * 10, 210, 210);
+      drawContain(IMG.ranks.legend, W * 0.5, H * 0.16, 110, 110);
+      drawContain(IMG.hero, W * 0.5, H * 0.44 + Math.sin(lt * 3.0) * 8, 285, 285);
+      ctx.restore();
+
+      // Main CTA title
+      ctx.save();
+      ctx.globalAlpha = p;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.shadowColor = 'rgba(226, 164, 71, 0.6)';
+      ctx.shadowBlur = 24;
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 66px "Montserrat", sans-serif';
+      ctx.fillText('SCHREBA GAME', W * 0.5, H * 0.75);
+      ctx.shadowBlur = 0;
+
+      ctx.fillStyle = '#e2a447';
+      ctx.font = '800 22px "Inter", sans-serif';
+      ctx.fillText('ИГРАЙ ПРЯМО СЕЙЧАС • МИНИ-САЙТ И ANDROID APK', W * 0.5, H * 0.845);
+      ctx.restore();
+    }
+
+    // Smooth black flash crossfade between chapters
+    function drawTransitionOverlay(tNow) {
+      const cuts = [8, 18, 30, 42, 52, 62, 74];
+      for (const c of cuts) {
+        const d = Math.abs(tNow - c);
+        if (d < 0.28) {
+          const a = 1 - d / 0.28;
+          ctx.fillStyle = 'rgba(255, 245, 255, ' + (a * 0.55).toFixed(2) + ')';
+          ctx.fillRect(0, 0, W, H);
+        }
+      }
+      // Subtle fade in/out at 0s and 80s
+      if (tNow < 0.5) {
+        ctx.fillStyle = 'rgba(5, 2, 10, ' + (1 - tNow / 0.5).toFixed(2) + ')';
+        ctx.fillRect(0, 0, W, H);
+      } else if (tNow > DURATION - 0.6) {
+        ctx.fillStyle = 'rgba(5, 2, 10, ' + ((tNow - (DURATION - 0.6)) / 0.6).toFixed(2) + ')';
+        ctx.fillRect(0, 0, W, H);
+      }
+    }
+
+    function drawFrame(tNow) {
+      if (tNow < 8) drawSceneIntro(tNow);
+      else if (tNow < 18) drawSceneModes(tNow - 8);
+      else if (tNow < 30) drawSceneCappuccino(tNow - 18);
+      else if (tNow < 42) drawSceneSkills(tNow - 30);
+      else if (tNow < 52) drawSceneSkins(tNow - 42);
+      else if (tNow < 62) drawSceneRanked(tNow - 52);
+      else if (tNow < 74) drawSceneBoss(tNow - 62);
+      else drawSceneOutro(tNow - 74);
+
+      drawTransitionOverlay(tNow);
+
+      // Subtle bottom cinema progress hairline inside canvas
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      ctx.fillRect(0, H - 4, W, 4);
+      ctx.fillStyle = '#e2a447';
+      ctx.fillRect(0, H - 4, W * clamp(tNow / DURATION, 0, 1), 4);
+    }
+
+    function fmtTime(sec) {
+      const s = Math.max(0, Math.floor(sec));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return m + ':' + (r < 10 ? '0' : '') + r;
+    }
+
+    function updatePlayBtn() {
+      btnPlayPause.textContent = playing ? '⏸ Пауза' : '▶ Воспроизвести';
+    }
+
+    function updateUI() {
+      timeDisplay.textContent = fmtTime(t) + ' / 1:20';
+      scrubber.value = t.toFixed(2);
+      CHAPTERS.forEach((ch, i) => {
+        const active = t >= ch.start && (t < ch.end || (i === CHAPTERS.length - 1 && t >= ch.start));
+        chapButtons[i].classList.toggle('active', active);
+      });
+    }
+
+    function loop(now) {
+      if (lastNow === null) lastNow = now;
+      const dt = Math.min(0.05, Math.max(0, (now - lastNow) / 1000));
+      lastNow = now;
+
+      if (assetsReady && playing) {
+        t += dt;
+        if (t >= DURATION) {
+          t = DURATION;
+          playing = false;
+          updatePlayBtn();
+          if (recorder && recorder.state === 'recording') {
+            recorder.stop();
+          }
+        }
+      }
+
+      if (assetsReady) {
+        drawFrame(t);
+        updateUI();
+      }
+      requestAnimationFrame(loop);
+    }
+
+    // Controls
+    btnPlayPause.addEventListener('click', () => {
+      if (t >= DURATION) t = 0;
+      playing = !playing;
+      updatePlayBtn();
+      if (playing && audioOn) ensureAudio();
+    });
+
+    btnRestart.addEventListener('click', () => {
+      t = 0;
+      playing = true;
+      updatePlayBtn();
+      if (audioOn) ensureAudio();
+    });
+
+    btnAudio.addEventListener('click', () => {
+      audioOn = !audioOn;
+      if (audioOn) {
+        ensureAudio();
+        startSoundtrackLoop();
+      }
+      btnAudio.textContent = audioOn ? '🔊 Звук вкл' : '🔇 Звук выкл';
+    });
+
+    scrubber.addEventListener('input', () => {
+      t = parseFloat(scrubber.value) || 0;
+      drawFrame(t);
+      updateUI();
+    });
+
+    btnFullscreen.addEventListener('click', async () => {
+      if (document.fullscreenElement) {
+        try { await document.exitFullscreen(); } catch (_) {}
+      } else if (cinemaShell.requestFullscreen) {
+        try { await cinemaShell.requestFullscreen(); } catch (_) {}
+      }
+    });
+
+    btnRecord.addEventListener('click', () => {
+      if (recorder && recorder.state === 'recording') {
+        recorder.stop();
+        return;
+      }
+      if (typeof MediaRecorder === 'undefined' || !canvas.captureStream) {
+        alert('Запись WebM не поддерживается этим браузером.');
+        return;
+      }
+      recChunks = [];
+      const stream = canvas.captureStream(30);
+      const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+        ? 'video/webm;codecs=vp9'
+        : 'video/webm';
+      recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4500000 });
+      recorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) recChunks.push(e.data); };
+      recorder.onstop = () => {
+        btnRecord.textContent = '⬇ Записать WebM';
+        const blob = new Blob(recChunks, { type: 'video/webm' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'schreba-game-trailer-80s.webm';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+      };
+      t = 0;
+      playing = true;
+      updatePlayBtn();
+      recorder.start();
+      btnRecord.textContent = '⏹ Остановить запись…';
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === ' ') {
+        e.preventDefault();
+        btnPlayPause.click();
+      } else if (e.key === 'ArrowRight') {
+        t = Math.min(DURATION, t + 5);
+      } else if (e.key === 'ArrowLeft') {
+        t = Math.max(0, t - 5);
+      }
+    });
+
+    hydrateAssetsFromBridge();
+    requestAnimationFrame(loop);
+  })();
+  </script>
+</body>
+</html>

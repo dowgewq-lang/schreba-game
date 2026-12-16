@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://dowgewq-lang.github.io/schreba-game/sitemap.xml

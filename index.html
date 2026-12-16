@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Schreba Game — Играть онлайн, 3D Открытый мир и Скачать APK</title>
+  <meta name="description" content="Официальный сайт Schreba Game: играй онлайн в браузере или скачай Android APK. 3D открытый мир с сюжетом, Босс Зворочив, аркада с капучино, рейтинговые дуэли 1v1 и кросс-плей мультиплеер по коду комнаты." />
+  <meta name="keywords" content="Schreba Game, Жреба, Schreba open world, Босс Зворочив, скачать APK, 3D игра онлайн, мультиплеер" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Schreba Game — 3D Открытый мир, Босс Зворочив и Кросс-плей Онлайн" />
+  <meta property="og:description" content="Играй прямо в браузере или скачай Android APK. Создавай аккаунт и сражайся с друзьями в 3D-комнатах (Сайт ↔ Android APK)." />
+  <meta property="og:url" content="https://dowgewq-lang.github.io/schreba-game/" />
+  <link rel="canonical" href="https://dowgewq-lang.github.io/schreba-game/" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231b1613'/%3E%3Cpath d='M8 12h11v7a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5v-7Zm11 2h2a3 3 0 0 1 0 6h-2' fill='none' stroke='%23e2a447' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="./game/auth.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a href="#play" class="brand" id="navBrand">
+        <span class="brand-mark" id="brandMark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M17 8h1a4 4 0 1 1 0 8h-1" />
+            <path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z" />
+            <line x1="6" y1="2" x2="6" y2="4" />
+            <line x1="10" y1="2" x2="10" y2="4" />
+            <line x1="14" y1="2" x2="14" y2="4" />
+          </svg>
+        </span>
+        <span>Schreba Game</span>
+      </a>
+      <nav class="nav-links" aria-label="Навигация по сайту">
+        <a href="#modes" class="nav-link" id="navModes">Режимы</a>
+        <a href="#skins" class="nav-link" id="navSkins">Скины</a>
+        <a href="#ranks" class="nav-link" id="navRanks">Ранги</a>
+        <a href="./trailer.html" class="nav-link" id="navTrailer">Трейлер 80с</a>
+      </nav>
+      <div class="nav-actions">
+        <a href="#play" class="nav-btn nav-btn-primary" id="navPlay">Играть</a>
+        <a href="./schreba-game-debug.apk" download="schreba-game.apk" class="nav-btn nav-btn-apk" id="navApk">Скачать APK</a>
+        <button type="button" class="nav-btn" id="navAuthBtn">Вход / Регистрация</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero / Embedded Game Stage -->
+    <section id="play" class="stage-section">
+      <div class="container">
+        <div class="stage-header">
+          <div class="stage-title-group">
+            <h1 class="stage-title">Schreba Game</h1>
+            <p class="stage-subtitle">3D открытый мир, Босс Зворочив, аркада с капучино, дуэли 1v1 и онлайн-комнаты на сайте и в Android APK.</p>
+          </div>
+
+          <div class="progress-strip" id="progressStrip" aria-label="Прогресс игрока">
+            <div class="progress-item">
+              <span class="progress-label">Игрок</span>
+              <span class="progress-value" id="statNick">player</span>
+            </div>
+            <div class="progress-item">
+              <span class="progress-label">Монеты</span>
+              <span class="progress-value progress-value-accent" id="statCoins">1 000</span>
+            </div>
+            <div class="progress-item">
+              <span class="progress-label">Рекорд</span>
+              <span class="progress-value" id="statBest">0</span>
+            </div>
+            <div class="progress-item">
+              <img id="statRankIcon" class="rank-chip-icon" alt="" hidden />
+              <span class="progress-value" id="statRankName">Бронза</span>
+              <span class="progress-label" id="statMmr">0 MMR</span>
+            </div>
+            <div class="progress-item">
+              <span class="progress-label">Достижения</span>
+              <span class="progress-value" id="statAch">0 / 16</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="stage-shell" id="stageShell">
+          <div class="theater-bar" id="theaterBar">
+            <span class="theater-title">Schreba Game — Широкий экран</span>
+            <button type="button" class="btn" id="btnExitTheater">Выйти из широкого режима</button>
+          </div>
+
+          <div class="stage-viewport" id="stageViewport">
+            <iframe
+              id="gameFrame"
+              class="game-frame"
+              src="./game/schreba-game.html"
+              title="Schreba Game"
+              allow="autoplay; fullscreen"
+            ></iframe>
+          </div>
+
+          <div class="stage-controls">
+            <div class="stage-actions">
+              <button type="button" class="btn btn-primary" id="btnFullscreen">На весь экран</button>
+              <button type="button" class="btn" id="btnTheater" aria-pressed="false">Широкий экран</button>
+              <button type="button" class="btn" id="btnReload">Перезапустить</button>
+              <a href="./game/schreba-game.html" target="_blank" rel="noopener" class="btn" id="btnStandalone">Отдельной вкладкой</a>
+            </div>
+            <p class="stage-hint">Управление: ← → / A D · Мышь · Space / E · Esc</p>
+          </div>
+        </div>
+
+        <div class="crossplay-banner" id="crossplayBanner">
+          <div class="crossplay-copy">
+            <span class="crossplay-title">Кросс-плей онлайн: Сайт ↔ Android APK</span>
+            <span class="crossplay-desc">Один игрок может зайти с этого сайта, а второй — из Android APK. Создайте комнату во вкладке «Комнаты» и передайте 4-значный код (PeerJS + Google STUN, Wi-Fi и 4G/5G).</span>
+          </div>
+          <div class="crossplay-actions">
+            <button type="button" class="btn btn-primary" id="btnLaunchRooms">Онлайн-комнаты</button>
+            <a href="./schreba-game-debug.apk" download="schreba-game.apk" class="btn" id="btnBannerApk">Скачать APK (Android)</a>
+            <button type="button" class="btn" id="btnHeroAuth">Войти / Регистрация</button>
+          </div>
+        </div>
+
+        <p class="mobile-tip">На узком экране используйте «Широкий экран» или откройте игру горизонтально для максимального обзора.</p>
+      </div>
+    </section>
+
+    <!-- Modes Showcase -->
+    <section id="modes" class="content-section">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <h2 class="section-title">Игровые режимы</h2>
+            <p class="section-lead">Четыре режима игры — 3D открытый мир с сюжетом, битва с Боссом Зворочивым, аркада с капучино и рейтинговые дуэли 1v1.</p>
+          </div>
+        </div>
+
+        <div class="modes-grid">
+          <article class="mode-card">
+            <div class="mode-media">
+              <img id="imgBannerOpenWorld" class="mode-banner-img" alt="Баннер 3D-режима «Schreba: open world»" />
+            </div>
+            <div class="mode-body">
+              <div class="mode-kicker">3D Открытый мир • Сюжет</div>
+              <h3 class="mode-title">Schreba: open world</h3>
+              <p class="mode-desc">Полноценный 3D открытый мир на Galaxy Toilet с сюжетом на 5 глав, 5 биомами, 3D Жребой, 3D Зворочивым и 4 новыми 3D-героями.</p>
+              <ul class="mode-points">
+                <li>Новые 3D-герои: Бариста Капуч, Кибер-Бин, Леди Фрост и Мастер Эспрессо</li>
+                <li>Свободный 3D-полёт, 15 золотых чашек, карта с быстрым перелётом и мини-радар</li>
+                <li>3D-схватка с Боссом Зворочивым в Лапшичной Цитадели (+1 500 монет)</li>
+              </ul>
+              <div class="mode-footer">
+                <button type="button" class="btn btn-primary" id="btnLaunchOpenWorld">Открыть 3D-мир</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="mode-card">
+            <div class="mode-media">
+              <img id="imgBannerBoss" class="mode-banner-img" alt="Баннер режима «Босс Зворочив»" />
+            </div>
+            <div class="mode-body">
+              <div class="mode-kicker">Босс-бой</div>
+              <h3 class="mode-title">Босс Зворочив</h3>
+              <p class="mode-desc">Сражение с лапшичным боссом над ночным городом: уворачивайтесь от пучков спагетти и болоньезе-комов, атакуя его горячим кофе.</p>
+              <ul class="mode-points">
+                <li>3 фазы босса: пучки лапши, веер спагетти, болоньезе-ком и лапшичный ливень</li>
+                <li>4 боевых навыка: Залп кофе [1], Лазер из глаз [2], Щит [3] и Взрыв пены [4]</li>
+                <li>Отдельная вкладка «Босс-навыки» с прокачкой до 5 уровня и наградами от +800 монет</li>
+              </ul>
+              <div class="mode-footer">
+                <button type="button" class="btn btn-primary" id="btnLaunchBoss">Сразиться с боссом</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="mode-card">
+            <div class="mode-media">
+              <img id="imgBannerCappuccino" class="mode-banner-img" alt="Баннер режима «Жреба ловит капучино»" />
+            </div>
+            <div class="mode-body">
+              <div class="mode-kicker">Аркадный режим</div>
+              <h3 class="mode-title">Жреба ловит капучино</h3>
+              <p class="mode-desc">Собирайте падающие чашки капучино в полёте, удерживайте серию комбо и зарабатывайте монеты на прокачку и новые скины.</p>
+              <ul class="mode-points">
+                <li>Обычные чашки и редкое золотое капучино (+3 очка)</li>
+                <li>5 жизней, спасение чашек навыком «Запасная кружка»</li>
+                <li>5 ежедневных и постоянных заданий + 12 достижений</li>
+              </ul>
+              <div class="mode-footer">
+                <button type="button" class="btn btn-primary" id="btnLaunchCappuccino">Запустить в игре</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="mode-card">
+            <div class="mode-media">
+              <img id="imgBannerRanked" class="mode-banner-img" alt="Баннер рейтинговой дуэли 1v1" />
+            </div>
+            <div class="mode-body">
+              <div class="mode-kicker">Соревновательная лига</div>
+              <h3 class="mode-title">Рейтинговая дуэль 1v1</h3>
+              <p class="mode-desc">90-секундные поединки против соперников по рейтингу MMR. Маневрируйте, собирайте сферы усилений и активируйте ультимейт.</p>
+              <ul class="mode-points">
+                <li>5 типов орбов на арене: Скорострельность, Мощь, Щит, Лечение, Заряд</li>
+                <li>Уникальные ультимейты и случайные модификаторы оппонента</li>
+                <li>10 рангов лиги от «Бронзы» до «Легенды» с крупными наградами</li>
+              </ul>
+              <div class="mode-footer">
+                <button type="button" class="btn btn-primary" id="btnLaunchDuel">В рейтинговый бой</button>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Skins Collection -->
+    <section id="skins" class="content-section">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <h2 class="section-title">Коллекция скинов</h2>
+            <p class="section-lead">10 встроенных образов Жребы на Galaxy Toilet с индивидуальной аурой и цветом реактивного пламени.</p>
+          </div>
+          <div class="filter-bar" role="group" aria-label="Фильтр скинов по редкости">
+            <button type="button" class="filter-btn" id="filterAll" data-rarity="all" aria-pressed="true">Все</button>
+            <button type="button" class="filter-btn" id="filterCommon" data-rarity="common" aria-pressed="false">Обычный</button>
+            <button type="button" class="filter-btn" id="filterRare" data-rarity="rare" aria-pressed="false">Редкий</button>
+            <button type="button" class="filter-btn" id="filterEpic" data-rarity="epic" aria-pressed="false">Эпический</button>
+            <button type="button" class="filter-btn" id="filterLegendary" data-rarity="legendary" aria-pressed="false">Легендарный</button>
+            <button type="button" class="filter-btn" id="filterMythic" data-rarity="mythic" aria-pressed="false">Мифический</button>
+          </div>
+        </div>
+
+        <div class="skins-grid" id="skinsGrid"></div>
+        <p class="skins-note">Кроме встроенного каталога, прямо внутри игры (раздел «Скины» → «Создать скин») можно загрузить до 12 собственных скинов из изображений или спрайт-листа.</p>
+      </div>
+    </section>
+
+    <!-- Ranks Ladder, Skills & Controls -->
+    <section id="ranks" class="content-section">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <h2 class="section-title">Ранги, навыки и управление</h2>
+            <p class="section-lead">Полная таблица наград рейтинговой лиги, дерево улучшений и клавиши управления.</p>
+          </div>
+        </div>
+
+        <div class="guide-grid">
+          <div class="panel">
+            <h3 class="panel-title">10 рангов рейтинговой лиги</h3>
+            <p class="panel-lead">Награды выдаются за достижение каждого нового ранга. Ваш текущий ранг подсвечивается автоматически.</p>
+            <div class="ranks-list" id="ranksList"></div>
+          </div>
+
+          <div class="guide-stack">
+            <div class="panel">
+              <h3 class="panel-title">4 прокачиваемых навыка</h3>
+              <p class="panel-lead">Улучшаются за монеты до 5 уровня и усиливают Жребу в аркаде и дуэлях.</p>
+              <div class="skills-list" id="skillsList"></div>
+            </div>
+
+            <div class="panel">
+              <h3 class="panel-title">Управление в игре</h3>
+              <p class="panel-lead">Поддерживается клавиатура (включая русскую раскладку), мышь и сенсорный ввод.</p>
+              <table class="controls-table">
+                <tbody>
+                  <tr>
+                    <th>
+                      <span class="key-group"><kbd>←</kbd> / <kbd>→</kbd></span>
+                      <span class="key-group"><kbd>A</kbd> / <kbd>D</kbd> (<kbd>Ф</kbd> / <kbd>В</kbd>)</span>
+                    </th>
+                    <td>Полёт влево и вправо в игре и выбор режима в меню</td>
+                  </tr>
+                  <tr>
+                    <th>Мышь / Тач</th>
+                    <td>Плавное ведение Жребы и навигация по меню</td>
+                  </tr>
+                  <tr>
+                    <th><kbd>Space</kbd> / <kbd>Enter</kbd> / <kbd>E</kbd></th>
+                    <td>Запуск режима или активация ультимейта в дуэли</td>
+                  </tr>
+                  <tr>
+                    <th><kbd>Esc</kbd></th>
+                    <td>Выход из текущего экрана, модального окна или широкого режима</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>Schreba Game — 3D Открытый мир, Босс Зворочив, аркада и кросс-плей (Сайт ↔ Android APK)</span>
+      <span>Аккаунты, монеты, скины и прогресс сохраняются локально и поддерживают облачный сервер</span>
+    </div>
+  </footer>
+
+  <!-- Website Registration & Login Modal -->
+  <div id="siteAuthModal" class="site-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="siteAuthTitle">
+    <div class="site-modal-card">
+      <div class="site-modal-head">
+        <h3 class="site-modal-title" id="siteAuthTitle">Аккаунт Schreba Game</h3>
+        <button type="button" class="site-modal-close" id="siteAuthClose" aria-label="Закрыть">✕</button>
+      </div>
+      <p class="site-modal-sub">Создайте аккаунт или войдите, чтобы сохранить прогресс и играть с вашим ником в 3D-комнатах с друзьями на сайте и в Android APK.</p>
+
+      <div id="siteAuthGuest">
+        <div class="auth-tabs">
+          <button type="button" class="auth-tab is-active" id="siteTabRegister">Регистрация</button>
+          <button type="button" class="auth-tab" id="siteTabLogin">Вход</button>
+        </div>
+
+        <form id="siteAuthForm">
+          <div class="auth-field">
+            <label class="auth-label" for="siteAuthNick">Ник игрока (3–16 символов)</label>
+            <input id="siteAuthNick" class="auth-input" type="text" maxlength="16" autocomplete="username" placeholder="Например, SchrebaHero" required />
+          </div>
+          <div class="auth-field">
+            <label class="auth-label" for="siteAuthPass">Пароль (от 4 символов)</label>
+            <input id="siteAuthPass" class="auth-input" type="password" maxlength="64" autocomplete="current-password" placeholder="Введите пароль" required />
+          </div>
+          <p id="siteAuthError" class="auth-error"></p>
+          <button type="submit" class="btn btn-primary" id="siteAuthSubmit" style="width:100%;justify-content:center">Создать аккаунт</button>
+        </form>
+      </div>
+
+      <div id="siteAuthUser" style="display:none">
+        <div class="auth-profile-box">
+          <div class="auth-profile-nick" id="siteUserNick">player</div>
+          <div class="auth-profile-meta" id="siteUserMeta"></div>
+        </div>
+        <div class="auth-btn-row">
+          <button type="button" class="btn btn-primary" id="siteAuthPlayRooms">Онлайн-комнаты</button>
+          <button type="button" class="btn" id="siteAuthLogout">Выйти</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

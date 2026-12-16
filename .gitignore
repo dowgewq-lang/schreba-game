@@ -1,0 +1,10 @@
+node_modules/
+open-world-build/node_modules/
+android/build/
+android/*.jks
+extracted/
+server/data/
+schreba-game-site.zip
+schreba-open-world-20s.webm
+schreba-game.apk
+.DS_Store

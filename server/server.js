@@ -1,0 +1,183 @@
+'use strict';
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const PORT = Number(process.env.PORT || 3000);
+const DATA_DIR = path.join(__dirname, 'data');
+const DB_FILE = path.join(DATA_DIR, 'accounts.json');
+const SITE_ROOT = path.resolve(__dirname, '..');
+
+if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+
+function loadDb() {
+  try {
+    if (fs.existsSync(DB_FILE)) {
+      return JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+    }
+  } catch (_) {}
+  return { accounts: {}, sessions: {} };
+}
+
+function saveDb(db) {
+  fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), 'utf8');
+}
+
+function hashPassword(password, salt) {
+  return crypto.createHash('sha256').update(`schreba-v1:${salt}:${password}`).digest('hex');
+}
+
+function sendJson(res, status, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS'
+  });
+  res.end(body);
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let raw = '';
+    req.on('data', (chunk) => {
+      raw += chunk;
+      if (raw.length > 2 * 1024 * 1024) reject(new Error('Body too large'));
+    });
+    req.on('end', () => {
+      try {
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch (e) {
+        reject(e);
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.apk': 'application/vnd.android.package-archive',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml'
+};
+
+const server = http.createServer(async (req, res) => {
+  const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  const pathname = urlObj.pathname;
+
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS'
+    });
+    return res.end();
+  }
+
+  if (pathname === '/api/health') {
+    return sendJson(res, 200, { ok: true, service: 'schreba-game-auth' });
+  }
+
+  if (pathname === '/api/register' && req.method === 'POST') {
+    try {
+      const { nick, password, progress, openWorld } = await readBody(req);
+      const cleanNick = String(nick || '').trim();
+      const norm = cleanNick.toLowerCase();
+      if (cleanNick.length < 3 || cleanNick.length > 16 || String(password || '').length < 4) {
+        return sendJson(res, 400, { error: 'Ник (3–16 символов) и пароль (от 4 символов) обязательны.' });
+      }
+      const db = loadDb();
+      if (db.accounts[norm]) {
+        return sendJson(res, 409, { error: 'Аккаунт с таким ником уже существует.' });
+      }
+      const salt = crypto.randomBytes(16).toString('hex');
+      const hash = hashPassword(password, salt);
+      const token = crypto.randomBytes(24).toString('hex');
+      db.accounts[norm] = {
+        nick: cleanNick,
+        salt,
+        hash,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        progress: progress || null,
+        openWorld: openWorld || null
+      };
+      db.sessions[token] = norm;
+      saveDb(db);
+      return sendJson(res, 200, { ok: true, nick: cleanNick, token, progress: progress || null, openWorld: openWorld || null });
+    } catch (e) {
+      return sendJson(res, 400, { error: 'Некорректный запрос.' });
+    }
+  }
+
+  if (pathname === '/api/login' && req.method === 'POST') {
+    try {
+      const { nick, password } = await readBody(req);
+      const norm = String(nick || '').trim().toLowerCase();
+      const db = loadDb();
+      const acc = db.accounts[norm];
+      if (!acc || hashPassword(String(password || ''), acc.salt) !== acc.hash) {
+        return sendJson(res, 401, { error: 'Неверный ник или пароль.' });
+      }
+      const token = crypto.randomBytes(24).toString('hex');
+      db.sessions[token] = norm;
+      saveDb(db);
+      return sendJson(res, 200, {
+        ok: true,
+        nick: acc.nick,
+        token,
+        createdAt: acc.createdAt,
+        progress: acc.progress || null,
+        openWorld: acc.openWorld || null
+      });
+    } catch (_) {
+      return sendJson(res, 400, { error: 'Некорректный запрос.' });
+    }
+  }
+
+  if (pathname === '/api/save' && req.method === 'POST') {
+    try {
+      const auth = String(req.headers.authorization || '');
+      const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+      const db = loadDb();
+      const norm = db.sessions[token];
+      if (!norm || !db.accounts[norm]) {
+        return sendJson(res, 401, { error: 'Сессия недействительна.' });
+      }
+      const { progress, openWorld } = await readBody(req);
+      if (progress) db.accounts[norm].progress = progress;
+      if (openWorld) db.accounts[norm].openWorld = openWorld;
+      db.accounts[norm].updatedAt = Date.now();
+      saveDb(db);
+      return sendJson(res, 200, { ok: true });
+    } catch (_) {
+      return sendJson(res, 400, { error: 'Не удалось сохранить прогресс.' });
+    }
+  }
+
+  // Static file serving for full-stack deployment
+  const relPath = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
+  const fullPath = path.resolve(SITE_ROOT, relPath);
+  if (!fullPath.startsWith(SITE_ROOT) || !fs.existsSync(fullPath) || fs.statSync(fullPath).isDirectory()) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    return res.end('Not found');
+  }
+  const ext = path.extname(fullPath).toLowerCase();
+  res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+  fs.createReadStream(fullPath).pipe(res);
+});
+
+server.listen(PORT, () => {
+  console.log(`Schreba Game server listening on port ${PORT}`);
+});

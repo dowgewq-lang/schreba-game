@@ -1,0 +1,10 @@
+{
+  "name": "schreba-game-server",
+  "version": "1.0.0",
+  "description": "Optional free cloud account & save backend for Schreba Game (Render.com / Node.js)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {}
+}
