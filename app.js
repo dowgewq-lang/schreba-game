@@ -433,7 +433,10 @@
     updateFullscreenOrientationLock();
   });
 
-  btnExitTheater.addEventListener('click', () => {
+  btnExitTheater.addEventListener('click', async () => {
+    if (document.fullscreenElement) {
+      try { await document.exitFullscreen(); } catch (_) {}
+    }
     setTheater(false);
     tryUnlockOrientation();
     updateFullscreenOrientationLock();

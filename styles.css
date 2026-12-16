@@ -385,64 +385,79 @@ button {
   color: var(--ink-muted);
 }
 
-/* Theater Mode State */
-.stage-shell.is-theater {
+/* Theater & Fullscreen Mode — True 100% Edge-to-Edge Game Viewport */
+.stage-shell.is-theater,
+.stage-shell:fullscreen {
   position: fixed;
   inset: 0;
-  z-index: 100;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  z-index: 200;
   border-radius: 0;
   border: 0;
-  background: #09060f;
+  margin: 0;
+  background: #05020a;
   display: flex;
   flex-direction: column;
+  box-shadow: none;
 }
 
-.stage-shell.is-theater .theater-bar {
+.stage-shell.is-theater .stage-controls,
+.stage-shell:fullscreen .stage-controls {
+  display: none !important;
+}
+
+.stage-shell.is-theater .theater-bar,
+.stage-shell:fullscreen .theater-bar {
   display: flex;
+  position: absolute;
+  top: max(8px, env(safe-area-inset-top));
+  right: max(10px, env(safe-area-inset-right));
+  z-index: 45;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  pointer-events: none;
 }
 
-.stage-shell.is-theater .stage-viewport {
-  flex: 1;
-  aspect-ratio: auto;
-  max-height: none;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.stage-shell.is-theater .theater-title,
+.stage-shell:fullscreen .theater-title {
+  display: none;
 }
 
-.stage-shell.is-theater .game-frame {
+.stage-shell.is-theater #btnExitTheater,
+.stage-shell:fullscreen #btnExitTheater {
+  pointer-events: auto;
+  padding: 6px 12px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  border-radius: 999px;
+  background: rgba(12, 7, 22, 0.72);
+  border: 1px solid rgba(192, 132, 252, 0.48);
+  color: #f5f0ff;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+}
+
+.stage-shell.is-theater .stage-viewport,
+.stage-shell:fullscreen .stage-viewport {
+  flex: 1 1 auto;
+  min-height: 0;
   width: 100%;
   height: 100%;
-}
-
-/* Prevent canvas horizontal clipping on narrow portrait viewports inside Theater mode */
-@media (max-aspect-ratio: 4 / 3) {
-  .stage-shell.is-theater .stage-viewport {
-    padding: 8px;
-  }
-
-  .stage-shell.is-theater .game-frame {
-    height: auto;
-    max-height: 100%;
-    aspect-ratio: 16 / 10;
-  }
-}
-
-/* Fullscreen API polish */
-.stage-shell:fullscreen {
-  border-radius: 0;
-  border: 0;
-  background: #09060f;
-  display: flex;
-  flex-direction: column;
-}
-
-.stage-shell:fullscreen .stage-viewport {
-  flex: 1;
   aspect-ratio: auto;
   max-height: none;
+  padding: 0;
+  display: block;
+}
+
+.stage-shell.is-theater .game-frame,
+.stage-shell:fullscreen .game-frame {
+  width: 100%;
   height: 100%;
+  display: block;
 }
 
 /* ==========================================================================
