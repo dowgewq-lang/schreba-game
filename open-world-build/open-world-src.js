@@ -1741,39 +1741,45 @@ import { Peer } from 'peerjs';
 
   async function startCloudRelay() {
     relayState.active = true;
-    const endpoint = mp.isHost ? '/api/room/create' : '/api/room/join';
-    try {
-      const res = await fetch(MP_RELAY_API + endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          code: mp.code,
-          pid: mp.pid,
-          nick: mp.nick,
-          mode: mp.mode,
-          isPublic: mp.isPublic
-        })
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        const msg = (data && data.error) || ('Комната #' + mp.code + ' недоступна');
-        if (elMpLobbyStatus) elMpLobbyStatus.textContent = msg;
-        showToast(msg);
-        return;
+    const ensureJoined = async () => {
+      const endpoint = mp.isHost ? '/api/room/create' : '/api/room/join';
+      try {
+        const res = await fetch(MP_RELAY_API + endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            code: mp.code,
+            pid: mp.pid,
+            nick: mp.nick,
+            mode: mp.mode,
+            isPublic: mp.isPublic
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          const msg = (data && data.error) || ('Комната #' + mp.code + ' недоступна');
+          if (elMpLobbyStatus) elMpLobbyStatus.textContent = msg;
+          showToast(msg);
+          return false;
+        }
+        if (typeof data.slot === 'number') mp.slot = data.slot;
+        if (data.room) {
+          if (Array.isArray(data.room.players)) mp.roomPlayers = data.room.players;
+          if (data.room.hostPid) mp.isHost = data.room.hostPid === mp.pid;
+          if (typeof data.room.isPublic === 'boolean') mp.isPublic = data.room.isPublic;
+          if (data.room.mode) mp.mode = data.room.mode;
+          applyMultiplayerSpawn();
+          if (data.room.started && !mp.matchStarted) startMultiplayerMatch(true);
+          updateMpBannerUI();
+        }
+        return true;
+      } catch (_) {
+        if (elMpLobbyStatus) elMpLobbyStatus.textContent = 'Сервер просыпается… Повторяем подключение…';
+        return false;
       }
-      if (typeof data.slot === 'number') mp.slot = data.slot;
-      if (data.room) {
-        mp.roomPlayers = data.room.players || [];
-        mp.isHost = data.room.hostPid === mp.pid;
-        mp.isPublic = !!data.room.isPublic;
-        if (data.room.mode) mp.mode = data.room.mode;
-        applyMultiplayerSpawn();
-        if (data.room.started && !mp.matchStarted) startMultiplayerMatch(true);
-        updateMpBannerUI();
-      }
-    } catch (_) {
-      if (elMpLobbyStatus) elMpLobbyStatus.textContent = 'Сервер просыпается… Повторяем подключение…';
-    }
+    };
+
+    await ensureJoined();
 
     const tickRelay = async () => {
       if (!relayState.active || relayState.inFlight) return;
@@ -1797,14 +1803,18 @@ import { Peer } from 'peerjs';
             events: outEv
           })
         });
+        if (res.status === 404) {
+          await ensureJoined();
+          return;
+        }
         if (res.ok) {
           const data = await res.json();
           mp.pingMs = Math.max(1, Math.min(999, Math.round(performance.now() - t0)));
           if (data.room) {
             const prevCount = mp.roomPlayers.length;
-            mp.roomPlayers = data.room.players || [];
-            mp.isHost = data.room.hostPid === mp.pid;
-            mp.isPublic = !!data.room.isPublic;
+            if (Array.isArray(data.room.players)) mp.roomPlayers = data.room.players;
+            if (data.room.hostPid) mp.isHost = data.room.hostPid === mp.pid;
+            if (typeof data.room.isPublic === 'boolean') mp.isPublic = data.room.isPublic;
             const meEntry = mp.roomPlayers.find((p) => p.pid === mp.pid);
             if (meEntry) mp.slot = meEntry.slot;
             if (!mp.isHost && data.room.mode && data.room.mode !== mp.mode) {
