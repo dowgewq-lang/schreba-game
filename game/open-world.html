@@ -122,31 +122,75 @@
     .dlg-text { font-size: 14px; line-height: 1.5; color: #f4ede2; margin: 0 0 12px; }
     .dlg-foot { display: flex; justify-content: flex-end; }
 
-    /* Map & Pause Modals */
+    /* Map, Pause & Lobby Modals — Scroll-Safe on Short Mobile Landscape */
     .ow-modal {
-      position: fixed; inset: 0; background: rgba(6, 3, 14, 0.8);
-      backdrop-filter: blur(8px); display: flex; align-items: center; justify-content: center;
-      padding: 16px; z-index: 40; opacity: 0; pointer-events: none; transition: opacity 0.18s ease;
+      position: fixed; inset: 0; background: rgba(6, 3, 14, 0.72);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      display: flex; align-items: center; justify-content: center;
+      padding: 12px; z-index: 40; opacity: 0; pointer-events: none; transition: opacity 0.18s ease;
+      overflow-y: auto; -webkit-overflow-scrolling: touch;
     }
     .ow-modal.open { opacity: 1; pointer-events: auto; }
     .ow-card {
-      width: min(460px, 100%); padding: 20px; border-radius: 18px;
+      width: min(460px, 100%); max-height: calc(100dvh - 24px); overflow-y: auto;
+      -webkit-overflow-scrolling: touch; margin: auto;
+      padding: 18px; border-radius: 18px;
       background: linear-gradient(180deg, #1b0d30, #0d051a);
-      border: 1px solid rgba(226, 164, 71, 0.5);
+      border: 1px solid rgba(192, 132, 252, 0.5);
       box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85);
     }
-    .ow-card h2 { margin: 0 0 6px; font-size: 20px; font-weight: 900; color: #ffffff; }
-    .ow-card p { margin: 0 0 14px; font-size: 13px; color: #c4b5fd; }
-    .travel-grid { display: grid; gap: 8px; margin-bottom: 14px; }
+    .ow-card h2 { margin: 0 0 6px; font-size: 18px; font-weight: 900; color: #ffffff; }
+    .ow-card p { margin: 0 0 12px; font-size: 12.5px; color: #c4b5fd; }
+    .travel-grid { display: grid; gap: 8px; margin-bottom: 12px; }
     .travel-btn {
       display: flex; align-items: center; justify-content: space-between;
-      padding: 11px 14px; border-radius: 12px;
+      padding: 10px 14px; border-radius: 12px;
       border: 1px solid rgba(255, 255, 255, 0.14);
       background: rgba(255, 255, 255, 0.06); color: #ffffff;
-      font-size: 13.5px; font-weight: 700; cursor: pointer; text-align: left;
+      font-size: 13px; font-weight: 700; cursor: pointer; text-align: left;
     }
-    .travel-btn:hover { background: rgba(226, 164, 71, 0.18); border-color: rgba(226, 164, 71, 0.6); }
+    .travel-btn:hover { background: rgba(168, 85, 247, 0.24); border-color: rgba(192, 132, 252, 0.6); }
     .travel-sub { font-size: 11.5px; color: #fde047; font-weight: 600; }
+
+    /* Lobby Roster & Mode Switcher */
+    .lobby-code-row {
+      display: flex; align-items: center; justify-content: center; gap: 10px;
+      margin: 4px 0 10px;
+    }
+    .lobby-code-num {
+      font-size: 28px; font-weight: 900; letter-spacing: 0.2em; color: #fde047;
+    }
+    .lobby-modes {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px;
+    }
+    .lobby-mode-btn {
+      padding: 8px 6px; border-radius: 10px;
+      border: 1.5px solid rgba(192, 132, 252, 0.28);
+      background: rgba(255, 255, 255, 0.05); color: #e9d5ff;
+      font-size: 11.5px; font-weight: 800; cursor: pointer; text-align: center;
+      display: flex; flex-direction: column; gap: 2px;
+    }
+    .lobby-mode-btn small { font-size: 10px; font-weight: 600; color: #c4b5fd; }
+    .lobby-mode-btn.active {
+      border-color: #a855f7; background: rgba(168, 85, 247, 0.28); color: #ffffff;
+      box-shadow: 0 0 16px rgba(168, 85, 247, 0.35);
+    }
+    .lobby-mode-btn:disabled { opacity: 0.72; cursor: default; }
+    .lobby-roster {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; text-align: left;
+    }
+    .lobby-slot {
+      padding: 9px 11px; border-radius: 12px;
+      background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(192, 132, 252, 0.24);
+    }
+    .lobby-slot.ready {
+      border-color: rgba(74, 222, 128, 0.55); background: rgba(22, 101, 52, 0.22);
+    }
+    .lobby-slot-role { font-size: 10px; font-weight: 800; color: #c4b5fd; text-transform: uppercase; }
+    .lobby-slot-nick { font-size: 13.5px; font-weight: 900; color: #ffffff; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .lobby-slot-state { font-size: 11px; font-weight: 700; color: #86efac; margin-top: 2px; }
+    .lobby-slot-state.wait { color: #fde047; }
+    .lobby-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
     /* Touch Controls (visible on touch/narrow viewports) */
     .touch-controls { display: none; }
@@ -166,7 +210,7 @@
       }
       .touch-knob {
         width: 40px; height: 40px; border-radius: 50%;
-        background: rgba(226, 164, 71, 0.85); pointer-events: none;
+        background: rgba(168, 85, 247, 0.9); pointer-events: none;
       }
       .touch-flight {
         position: fixed; right: 14px; bottom: 148px; display: flex; flex-direction: column; gap: 8px; z-index: 16;
@@ -175,8 +219,8 @@
     .mp-banner {
       display: none; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap;
       padding: 7px 14px; border-radius: 12px;
-      background: rgba(16, 8, 30, 0.9); border: 1.5px solid rgba(56, 189, 248, 0.65);
-      font-size: 12px; font-weight: 800; color: #e0f2fe;
+      background: rgba(16, 8, 30, 0.9); border: 1.5px solid rgba(192, 132, 252, 0.65);
+      font-size: 12px; font-weight: 800; color: #f5f0ff;
       backdrop-filter: blur(8px);
     }
     .mp-banner.open { display: flex; }
@@ -304,21 +348,50 @@
   <!-- Multiplayer Waiting Lobby Overlay -->
   <div class="ow-modal" id="mpLobbyOverlay">
     <div class="ow-card" style="text-align:center">
-      <div style="font-size:12px;font-weight:800;color:#67e8f9;letter-spacing:0.06em;margin-bottom:4px" id="mpLobbyModeLabel">МУЛЬТИПЛЕЕР P2P</div>
-      <h2 id="mpLobbyTitle">Лобби комнаты</h2>
-      <div style="font-size:34px;font-weight:900;letter-spacing:0.22em;color:#fde047;margin:6px 0 10px" id="mpLobbyCode">0000</div>
-      <div style="display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border-radius:999px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.16);margin-bottom:14px;font-size:13px;font-weight:700">
-        <span class="mp-dot" id="mpLobbyDot"></span>
-        <span id="mpLobbyStatus">Подключение к PeerJS…</span>
+      <div style="font-size:11px;font-weight:800;color:#c084fc;letter-spacing:0.08em;text-transform:uppercase" id="mpLobbyModeLabel">ОНЛАЙН ЛОББИ</div>
+      <h2 id="mpLobbyTitle" style="margin-bottom:2px">Комната друзей</h2>
+      <div class="lobby-code-row">
+        <span class="lobby-code-num" id="mpLobbyCode">0000</span>
+        <button type="button" class="ow-btn" id="btnLobbyCopy" style="padding:6px 11px;font-size:12px">Копировать</button>
       </div>
-      <div class="travel-grid">
-        <button type="button" class="ow-btn" id="btnLobbyCopy">Копировать код комнаты</button>
-        <button type="button" class="ow-btn ow-btn-accent locked" id="btnLobbyStart" disabled>Ожидание второго игрока…</button>
-        <button type="button" class="ow-btn" id="btnLobbyLeave">← Выйти в комнаты</button>
+
+      <div class="lobby-modes" id="lobbyModePicker">
+        <button type="button" class="lobby-mode-btn active" data-lobby-mode="pvp" id="lobbyModePvp">
+          <span>1 на 1</span><small>Дуэль PvP</small>
+        </button>
+        <button type="button" class="lobby-mode-btn" data-lobby-mode="coop" id="lobbyModeCoop">
+          <span>Босс 3D</span><small>Кооператив</small>
+        </button>
+        <button type="button" class="lobby-mode-btn" data-lobby-mode="free" id="lobbyModeFree">
+          <span>Свободный</span><small>Полёт вдвоём</small>
+        </button>
+      </div>
+
+      <div class="lobby-roster">
+        <div class="lobby-slot ready" id="lobbySlotHost">
+          <div class="lobby-slot-role">👑 Хост</div>
+          <div class="lobby-slot-nick" id="lobbyHostNick">Игрок 1</div>
+          <div class="lobby-slot-state" id="lobbyHostState">Готов</div>
+        </div>
+        <div class="lobby-slot" id="lobbySlotGuest">
+          <div class="lobby-slot-role">⚡ Второй игрок</div>
+          <div class="lobby-slot-nick" id="lobbyGuestNick">Ожидание…</div>
+          <div class="lobby-slot-state wait" id="lobbyGuestState">Введите код #0000</div>
+        </div>
+      </div>
+
+      <div style="display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,0.08);border:1px solid rgba(192,132,252,0.3);margin-bottom:10px;font-size:12px;font-weight:700">
+        <span class="mp-dot" id="mpLobbyDot"></span>
+        <span id="mpLobbyStatus">Создание комнаты…</span>
+      </div>
+
+      <div class="lobby-actions">
+        <button type="button" class="ow-btn ow-btn-accent locked" id="btnLobbyStart" disabled>Ждём друга…</button>
+        <button type="button" class="ow-btn" id="btnLobbyLeave">← Выйти</button>
       </div>
     </div>
   </div>
 
-  <script src="./open-world.bundle.js"></script>
+  <script src="./open-world.bundle.js?v=9"></script>
 </body>
 </html>

@@ -17,6 +17,24 @@ const GIST_TOKEN = (process.env.GIST_TOKEN || '').trim();
 
 let dbCache = null;
 let gistTimer = null;
+const mpRooms = new Map();
+
+function cleanupRooms() {
+  const cutoff = Date.now() - 20 * 60 * 1000;
+  for (const [k, r] of mpRooms.entries()) {
+    if (!r || r.updatedAt < cutoff) mpRooms.delete(k);
+  }
+}
+
+function publicRoomInfo(room) {
+  return {
+    code: room.code,
+    mode: room.mode,
+    started: !!room.started,
+    hostNick: room.hostNick,
+    guestNick: room.guestNick
+  };
+}
 
 function loadDb() {
   if (dbCache) return dbCache;
@@ -143,7 +161,130 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname === '/api/health') {
-    return sendJson(res, 200, { ok: true, service: 'schreba-game-auth', persistentGist: Boolean(GIST_ID && GIST_TOKEN) });
+    return sendJson(res, 200, { ok: true, service: 'schreba-game-auth', persistentGist: Boolean(GIST_ID && GIST_TOKEN), activeRooms: mpRooms.size });
+  }
+
+  // =========================================================================
+  // Real-Time Multiplayer Room Relay (4G/5G & Cross-Play Web <-> APK Fallback)
+  // =========================================================================
+  if (pathname === '/api/room/create' && req.method === 'POST') {
+    try {
+      cleanupRooms();
+      const { code, nick, mode } = await readBody(req);
+      const cleanCode = String(code || '').replace(/\D/g, '').slice(0, 4);
+      if (cleanCode.length !== 4) return sendJson(res, 400, { error: 'Нужен 4-значный код' });
+      const cleanMode = mode === 'coop' || mode === 'free' ? mode : 'pvp';
+      const room = {
+        code: cleanCode,
+        mode: cleanMode,
+        started: false,
+        hostNick: String(nick || 'Хост').trim().slice(0, 16) || 'Хост',
+        guestNick: '',
+        hostState: null,
+        guestState: null,
+        hostEvents: [],
+        guestEvents: [],
+        hostSeen: Date.now(),
+        guestSeen: 0,
+        updatedAt: Date.now()
+      };
+      mpRooms.set(cleanCode, room);
+      return sendJson(res, 200, { ok: true, room: publicRoomInfo(room) });
+    } catch (_) {
+      return sendJson(res, 400, { error: 'Ошибка создания комнаты' });
+    }
+  }
+
+  if (pathname === '/api/room/join' && req.method === 'POST') {
+    try {
+      cleanupRooms();
+      const { code, nick } = await readBody(req);
+      const cleanCode = String(code || '').replace(/\D/g, '').slice(0, 4);
+      const room = mpRooms.get(cleanCode);
+      if (!room) return sendJson(res, 404, { error: 'Комната #' + cleanCode + ' не найдена' });
+      room.guestNick = String(nick || 'Друг').trim().slice(0, 16) || 'Друг';
+      room.guestSeen = Date.now();
+      room.updatedAt = Date.now();
+      return sendJson(res, 200, { ok: true, room: publicRoomInfo(room) });
+    } catch (_) {
+      return sendJson(res, 400, { error: 'Ошибка входа в комнату' });
+    }
+  }
+
+  if (pathname === '/api/room/mode' && req.method === 'POST') {
+    try {
+      const { code, mode } = await readBody(req);
+      const cleanCode = String(code || '').replace(/\D/g, '').slice(0, 4);
+      const room = mpRooms.get(cleanCode);
+      if (!room) return sendJson(res, 404, { error: 'Комната не найдена' });
+      room.mode = mode === 'coop' || mode === 'free' ? mode : 'pvp';
+      room.updatedAt = Date.now();
+      return sendJson(res, 200, { ok: true, room: publicRoomInfo(room) });
+    } catch (_) {
+      return sendJson(res, 400, { error: 'Ошибка смены режима' });
+    }
+  }
+
+  if (pathname === '/api/room/start' && req.method === 'POST') {
+    try {
+      const { code, mode } = await readBody(req);
+      const cleanCode = String(code || '').replace(/\D/g, '').slice(0, 4);
+      const room = mpRooms.get(cleanCode);
+      if (!room) return sendJson(res, 404, { error: 'Комната не найдена' });
+      if (mode === 'coop' || mode === 'free' || mode === 'pvp') room.mode = mode;
+      room.started = true;
+      room.updatedAt = Date.now();
+      return sendJson(res, 200, { ok: true, room: publicRoomInfo(room) });
+    } catch (_) {
+      return sendJson(res, 400, { error: 'Ошибка запуска матча' });
+    }
+  }
+
+  if (pathname === '/api/room/sync' && req.method === 'POST') {
+    try {
+      const { code, role, nick, state, events } = await readBody(req);
+      const cleanCode = String(code || '').replace(/\D/g, '').slice(0, 4);
+      const room = mpRooms.get(cleanCode);
+      if (!room) return sendJson(res, 404, { error: 'Комната закрыта' });
+      const now = Date.now();
+      room.updatedAt = now;
+      const incomingEvents = Array.isArray(events) ? events.slice(0, 24) : [];
+      let peerState = null;
+      let peerEvents = [];
+      if (role === 'host') {
+        if (nick) room.hostNick = String(nick).slice(0, 16);
+        if (state) room.hostState = state;
+        room.hostSeen = now;
+        if (incomingEvents.length) {
+          room.guestEvents.push(...incomingEvents);
+          if (room.guestEvents.length > 40) room.guestEvents.splice(0, room.guestEvents.length - 40);
+        }
+        peerState = room.guestState;
+        peerEvents = room.hostEvents.splice(0, room.hostEvents.length);
+      } else {
+        if (nick) room.guestNick = String(nick).slice(0, 16);
+        if (state) room.guestState = state;
+        room.guestSeen = now;
+        if (incomingEvents.length) {
+          room.hostEvents.push(...incomingEvents);
+          if (room.hostEvents.length > 40) room.hostEvents.splice(0, room.hostEvents.length - 40);
+        }
+        peerState = room.hostState;
+        peerEvents = room.guestEvents.splice(0, room.guestEvents.length);
+      }
+      const peerConnected = role === 'host'
+        ? (room.guestSeen > 0 && now - room.guestSeen < 12000)
+        : (room.hostSeen > 0 && now - room.hostSeen < 12000);
+      return sendJson(res, 200, {
+        ok: true,
+        room: publicRoomInfo(room),
+        peerConnected,
+        peerState,
+        peerEvents
+      });
+    } catch (_) {
+      return sendJson(res, 400, { error: 'Ошибка синхронизации' });
+    }
   }
 
   if (pathname === '/api/register' && req.method === 'POST') {

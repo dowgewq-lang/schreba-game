@@ -717,5 +717,8 @@
       el.style.transitionDelay = Math.min(idx * 55, 220) + 'ms';
       io.observe(el);
     });
+    setTimeout(() => {
+      revealTargets.forEach((el) => el.classList.add('is-visible'));
+    }, 1200);
   }
 })();

@@ -126,7 +126,7 @@ import { Peer } from 'peerjs';
     enabled: urlParams.get('mp') === 'host' || urlParams.get('mp') === 'join',
     isHost: urlParams.get('mp') === 'host',
     code: (urlParams.get('code') || '').replace(/\D/g, '').slice(0, 4),
-    mode: urlParams.get('mode') === 'coop' ? 'coop' : 'pvp', // 'pvp' | 'coop'
+    mode: (urlParams.get('mode') === 'coop' || urlParams.get('mode') === 'free') ? urlParams.get('mode') : 'pvp', // 'pvp' | 'coop' | 'free'
     nick: (urlParams.get('nick') || 'Игрок').trim().slice(0, 16) || 'Игрок',
     peer: null,
     moveConn: null,   // reliable: false (25Hz position/transform stream)
@@ -935,7 +935,21 @@ import { Peer } from 'peerjs';
   scene.background = new THREE.Color(0x130b24);
   scene.fog = new THREE.FogExp2(0x130b24, 0.0042);
 
-  const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.4, 520);
+  const camera = new THREE.PerspectiveCamera(58, Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight), 0.4, 520);
+
+  function syncRendererSize() {
+    const w = Math.max(1, container.clientWidth || window.innerWidth || 800);
+    const h = Math.max(1, container.clientHeight || window.innerHeight || 450);
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+  syncRendererSize();
+  if (typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(syncRendererSize).observe(container);
+  }
+  window.addEventListener('orientationchange', () => setTimeout(syncRendererSize, 120));
+  setTimeout(syncRendererSize, 180);
 
   // Lighting
   const hemiLight = new THREE.HemisphereLight(0xd8b4fe, 0x261815, 1.15);
@@ -1306,17 +1320,42 @@ import { Peer } from 'peerjs';
   const elQuestCard = document.getElementById('questCard');
   const btnMpCopy = document.getElementById('btnMpCopy');
 
+  const MP_RELAY_API = 'https://schreba-game-m27u.onrender.com';
   const elMpLobby = document.getElementById('mpLobbyOverlay');
   const elMpLobbyMode = document.getElementById('mpLobbyModeLabel');
   const elMpLobbyCode = document.getElementById('mpLobbyCode');
   const elMpLobbyDot = document.getElementById('mpLobbyDot');
   const elMpLobbyStatus = document.getElementById('mpLobbyStatus');
+  const elLobbyHostNick = document.getElementById('lobbyHostNick');
+  const elLobbyGuestNick = document.getElementById('lobbyGuestNick');
+  const elLobbyGuestState = document.getElementById('lobbyGuestState');
+  const elLobbySlotGuest = document.getElementById('lobbySlotGuest');
+  const lobbyModeBtns = Array.from(document.querySelectorAll('[data-lobby-mode]'));
   const btnLobbyCopy = document.getElementById('btnLobbyCopy');
   const btnLobbyStart = document.getElementById('btnLobbyStart');
   const btnLobbyLeave = document.getElementById('btnLobbyLeave');
 
+  const relayState = {
+    active: false,
+    connected: false,
+    outEvents: [],
+    lastSyncMs: 0,
+    inFlight: false,
+    latestMyState: null,
+    timer: null
+  };
+
+  function isP2pOpen() {
+    return Boolean((mp.evConn && mp.evConn.open) || (mp.moveConn && mp.moveConn.open));
+  }
+
+  function isAnyMpConnected() {
+    return Boolean(mp.connected || relayState.connected || isP2pOpen());
+  }
+
   function mpSendMove(payload) {
-    // Prefer unreliable UDP-like channel for 25Hz coordinates, fallback to reliable channel if needed
+    relayState.latestMyState = payload;
+    // Prefer direct P2P channel when open (25Hz); Render Cloud Relay syncs automatically as fallback
     if (mp.moveConn && mp.moveConn.open) {
       try { mp.moveConn.send(payload); return; } catch (_) {}
     }
@@ -1326,38 +1365,81 @@ import { Peer } from 'peerjs';
   }
 
   function mpSendEvent(payload) {
+    let sentP2p = false;
     if (mp.evConn && mp.evConn.open) {
-      try { mp.evConn.send(payload); return; } catch (_) {}
+      try { mp.evConn.send(payload); sentP2p = true; } catch (_) {}
+    } else if (mp.moveConn && mp.moveConn.open) {
+      try { mp.moveConn.send(payload); sentP2p = true; } catch (_) {}
     }
-    if (mp.moveConn && mp.moveConn.open) {
-      try { mp.moveConn.send(payload); } catch (_) {}
+    if (!sentP2p && mp.enabled) {
+      relayState.outEvents.push(payload);
+      if (relayState.outEvents.length > 24) relayState.outEvents.shift();
     }
+  }
+
+  function modeLabelFor(m) {
+    if (m === 'coop') return 'Босс 3D (Кооператив)';
+    if (m === 'free') return 'Свободный полёт (Вдвоём)';
+    return '1 на 1 (Дуэль PvP)';
   }
 
   function updateMpBannerUI() {
     if (!mp.enabled) return;
+    const connectedNow = isAnyMpConnected();
+    mp.connected = connectedNow;
     elMpBanner.classList.add('open');
     elQuestCard.style.display = 'none';
     elMpCodeTag.textContent = '#' + mp.code;
-    elMpDot.classList.toggle('ok', mp.connected);
-    if (elMpLobbyDot) elMpLobbyDot.classList.toggle('ok', mp.connected);
+    elMpDot.classList.toggle('ok', connectedNow);
+    if (elMpLobbyDot) elMpLobbyDot.classList.toggle('ok', connectedNow);
 
-    const modeTitle = mp.mode === 'coop' ? 'Против Босса (Кооператив)' : '1 на 1 (Открытый мир)';
+    const modeTitle = modeLabelFor(mp.mode);
     if (elMpLobbyMode) elMpLobbyMode.textContent = modeTitle.toUpperCase();
     if (elMpLobbyCode) elMpLobbyCode.textContent = mp.code;
 
-    if (mp.mode === 'pvp') {
-      elMpModeTag.textContent = '1 на 1 • Счёт ' + mp.myKills + ' : ' + mp.remoteKills;
-    } else {
-      elMpModeTag.textContent = 'Кооператив vs Босс';
+    lobbyModeBtns.forEach((btn) => {
+      const m = btn.getAttribute('data-lobby-mode');
+      btn.classList.toggle('active', m === mp.mode);
+      btn.disabled = !mp.isHost;
+    });
+
+    if (elLobbyHostNick) {
+      elLobbyHostNick.textContent = mp.isHost ? mp.nick : (connectedNow ? mp.remote.nick : 'Хост #' + mp.code);
+    }
+    if (elLobbyGuestNick) {
+      elLobbyGuestNick.textContent = mp.isHost
+        ? (connectedNow ? mp.remote.nick : 'Ожидание…')
+        : mp.nick;
+    }
+    if (elLobbySlotGuest) {
+      elLobbySlotGuest.classList.toggle('ready', connectedNow || !mp.isHost);
+    }
+    if (elLobbyGuestState) {
+      if (mp.isHost) {
+        elLobbyGuestState.textContent = connectedNow ? 'Подключён ✓' : ('Введите код #' + mp.code);
+        elLobbyGuestState.classList.toggle('wait', !connectedNow);
+      } else {
+        elLobbyGuestState.textContent = connectedNow ? 'Подключён ✓' : 'Подключение…';
+        elLobbyGuestState.classList.toggle('wait', !connectedNow);
+      }
     }
 
-    const pingTxt = mp.pingMs > 0 ? ' (пинг ' + mp.pingMs + ' мс)' : '';
-    let statusStr;
-    if (!mp.connected) {
-      statusStr = mp.isHost ? 'Ожидание игрока (#' + mp.code + ')…' : 'Подключение к #' + mp.code + '…';
+    if (mp.mode === 'pvp') {
+      elMpModeTag.textContent = '1 на 1 • Счёт ' + mp.myKills + ' : ' + mp.remoteKills;
+    } else if (mp.mode === 'coop') {
+      elMpModeTag.textContent = 'Кооператив vs Босс';
     } else {
-      statusStr = 'Подключено: ' + mp.remote.nick + pingTxt;
+      elMpModeTag.textContent = 'Свободный мир (2 игрока)';
+    }
+
+    const viaTxt = isP2pOpen() ? 'P2P' : (relayState.connected ? 'Облако' : '');
+    const pingTxt = mp.pingMs > 0 ? ' • ' + mp.pingMs + ' мс' : '';
+    const transportTxt = viaTxt ? ' [' + viaTxt + pingTxt + ']' : pingTxt;
+    let statusStr;
+    if (!connectedNow) {
+      statusStr = mp.isHost ? 'Комната #' + mp.code + ' открыта — ждём друга…' : 'Подключение к комнате #' + mp.code + '…';
+    } else {
+      statusStr = 'Подключено: ' + mp.remote.nick + transportTxt;
     }
     elMpStatusText.textContent = statusStr;
     if (elMpLobbyStatus) elMpLobbyStatus.textContent = statusStr;
@@ -1365,14 +1447,14 @@ import { Peer } from 'peerjs';
     if (btnLobbyStart) {
       if (mp.isHost) {
         btnLobbyStart.style.display = '';
-        btnLobbyStart.disabled = !mp.connected;
-        btnLobbyStart.classList.toggle('locked', !mp.connected);
-        btnLobbyStart.textContent = mp.connected ? 'Начать матч ▶' : 'Ожидание второго игрока…';
+        btnLobbyStart.disabled = !connectedNow;
+        btnLobbyStart.classList.toggle('locked', !connectedNow);
+        btnLobbyStart.textContent = connectedNow ? 'Начать матч ▶' : 'Ждём друга…';
       } else {
         btnLobbyStart.style.display = '';
         btnLobbyStart.disabled = true;
         btnLobbyStart.classList.add('locked');
-        btnLobbyStart.textContent = mp.connected ? 'Ждём старт от хоста…' : 'Подключение к хосту…';
+        btnLobbyStart.textContent = connectedNow ? 'Ждём старт хоста…' : 'Подключение…';
       }
     }
     if (elMpLobby) {
@@ -1425,34 +1507,62 @@ import { Peer } from 'peerjs';
     }
   }
 
-  function sendInitialPositionNow() {
-    mpSendEvent({
+  function buildMyMovePacket() {
+    const p = {
       t: 'mv',
       x: +player.pos.x.toFixed(2),
       y: +player.pos.y.toFixed(2),
       z: +player.pos.z.toFixed(2),
       yaw: +player.yaw.toFixed(3),
-      f: 0, r: 0, tb: false, ls: false, sh: false,
+      f: 0, r: 0, tb: false, ls: player.laserT > 0, sh: player.shield > 0,
       hp: Math.ceil(player.hp),
       maxHp: player.maxHp
-    });
+    };
+    if (mp.isHost && mp.mode === 'coop') {
+      p.bx = +boss3D.position.x.toFixed(2);
+      p.by = +boss3D.position.y.toFixed(2);
+      p.bz = +boss3D.position.z.toFixed(2);
+      p.bhp = Math.ceil(bossBattle.hp);
+      p.bmax = bossBattle.maxHp;
+      p.bph = bossBattle.phase;
+    }
+    return p;
+  }
+
+  function sendInitialPositionNow() {
+    const pkt = buildMyMovePacket();
+    relayState.latestMyState = pkt;
+    mpSendEvent(pkt);
   }
 
   function startMultiplayerMatch(fromRemote) {
     mp.matchStarted = true;
+    mp.remote.hasPos = false;
     applyMultiplayerSpawn();
     if (mp.mode === 'coop') {
       bossBattle.active = true;
       elBossHud.classList.add('open');
     }
-    remoteHero3D.visible = mp.connected;
+    remoteHero3D.visible = isAnyMpConnected();
+    updateNameTagSprite(remoteTag, mp.remote.nick, mp.remote.hp, mp.remote.maxHp);
     updateMpBannerUI();
     sendInitialPositionNow();
     if (!fromRemote && mp.isHost) {
       mpSendEvent({ t: 'startMatch', mode: mp.mode });
+      fetch(MP_RELAY_API + '/api/room/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: mp.code, mode: mp.mode })
+      }).catch(() => {});
     }
     playSfx('ring');
-    showToast(mp.mode === 'coop' ? 'Кооперативный бой против 3D Босса Зворочива начался!' : 'Матч 1 на 1 начался!');
+    showToast(
+      mp.mode === 'coop'
+        ? 'Кооперативный бой против 3D Босса Зворочива начался!'
+        : mp.mode === 'free'
+          ? 'Свободный 3D-полёт вдвоём начался!'
+          : 'Матч 1 на 1 начался!'
+    );
   }
 
   function handleMpPacket(data) {
@@ -1465,6 +1575,15 @@ import { Peer } from 'peerjs';
       if (typeof data.ts === 'number') {
         mp.pingMs = Math.max(1, Math.min(999, Math.round(performance.now() - data.ts)));
         updateMpBannerUI();
+      }
+      return;
+    }
+    if (data.t === 'mode') {
+      if (!mp.isHost && (data.mode === 'coop' || data.mode === 'pvp' || data.mode === 'free')) {
+        mp.mode = data.mode;
+        applyMultiplayerSpawn();
+        updateMpBannerUI();
+        showToast('Хост выбрал режим: ' + modeLabelFor(mp.mode));
       }
       return;
     }
@@ -1486,7 +1605,6 @@ import { Peer } from 'peerjs';
       if (typeof data.hp === 'number') mp.remote.hp = data.hp;
       if (typeof data.maxHp === 'number') mp.remote.maxHp = data.maxHp;
       remoteHero3D.visible = mp.remote.alive;
-      // In Co-op, Joiner receives authoritative Boss transform & HP from Host
       if (!mp.isHost && mp.mode === 'coop' && typeof data.bhp === 'number') {
         boss3D.position.set(data.bx, data.by, data.bz);
         bossBattle.hp = data.bhp;
@@ -1499,7 +1617,7 @@ import { Peer } from 'peerjs';
     }
     if (data.t === 'hello') {
       mp.remote.nick = String(data.nick || 'Друг').slice(0, 16);
-      if (!mp.isHost && (data.mode === 'coop' || data.mode === 'pvp')) {
+      if (!mp.isHost && (data.mode === 'coop' || data.mode === 'pvp' || data.mode === 'free')) {
         mp.mode = data.mode;
         applyMultiplayerSpawn();
       }
@@ -1507,7 +1625,6 @@ import { Peer } from 'peerjs';
       remoteHero3D.visible = true;
       updateNameTagSprite(remoteTag, mp.remote.nick, mp.remote.hp, mp.remote.maxHp);
       updateMpBannerUI();
-      // Always reply with helloAck + current position so both sides are immediately synchronized
       mpSendEvent({ t: 'helloAck', nick: mp.nick, mode: mp.mode, started: mp.matchStarted });
       sendInitialPositionNow();
       if (!mp.helloAck) {
@@ -1519,7 +1636,7 @@ import { Peer } from 'peerjs';
     }
     if (data.t === 'helloAck') {
       mp.remote.nick = String(data.nick || 'Друг').slice(0, 16);
-      if (!mp.isHost && (data.mode === 'coop' || data.mode === 'pvp')) {
+      if (!mp.isHost && (data.mode === 'coop' || data.mode === 'pvp' || data.mode === 'free')) {
         mp.mode = data.mode;
         applyMultiplayerSpawn();
       }
@@ -1535,8 +1652,8 @@ import { Peer } from 'peerjs';
       return;
     }
     if (data.t === 'startMatch') {
-      if (data.mode === 'coop' || data.mode === 'pvp') mp.mode = data.mode;
-      startMultiplayerMatch(true);
+      if (data.mode === 'coop' || data.mode === 'pvp' || data.mode === 'free') mp.mode = data.mode;
+      if (!mp.matchStarted) startMultiplayerMatch(true);
       return;
     }
     if (data.t === 'shot') {
@@ -1617,6 +1734,94 @@ import { Peer } from 'peerjs';
     }
   }
 
+  async function startCloudRelay() {
+    relayState.active = true;
+    const role = mp.isHost ? 'host' : 'guest';
+    const endpoint = mp.isHost ? '/api/room/create' : '/api/room/join';
+    try {
+      const res = await fetch(MP_RELAY_API + endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: mp.code, nick: mp.nick, mode: mp.mode })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.room) {
+          if (!mp.isHost && data.room.mode) {
+            mp.mode = data.room.mode;
+            applyMultiplayerSpawn();
+          }
+          if (!mp.isHost && data.room.hostNick) {
+            mp.remote.nick = data.room.hostNick;
+            updateNameTagSprite(remoteTag, mp.remote.nick, mp.remote.hp, mp.remote.maxHp);
+          }
+          updateMpBannerUI();
+        }
+      }
+    } catch (_) {}
+
+    const tickRelay = async () => {
+      if (!relayState.active || relayState.inFlight) return;
+      // If direct PeerJS P2P is connected during gameplay, poll relay slowly (1.5s) just as backup;
+      // otherwise poll rapidly (~100ms in game, ~600ms in lobby) for crisp real-time sync!
+      const interval = isP2pOpen() && mp.matchStarted ? 1500 : (mp.matchStarted ? 95 : 550);
+      const now = performance.now();
+      if (now - relayState.lastSyncMs < interval) return;
+      relayState.lastSyncMs = now;
+      relayState.inFlight = true;
+      const t0 = performance.now();
+      try {
+        const outEv = relayState.outEvents.splice(0, relayState.outEvents.length);
+        const stateToSend = relayState.latestMyState || buildMyMovePacket();
+        const res = await fetch(MP_RELAY_API + '/api/room/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: mp.code, role, nick: mp.nick, state: stateToSend, events: outEv })
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const rtt = Math.max(1, Math.min(999, Math.round(performance.now() - t0)));
+          if (!isP2pOpen()) mp.pingMs = rtt;
+          const wasConn = relayState.connected;
+          relayState.connected = !!data.peerConnected;
+          if (data.room) {
+            const peerNick = mp.isHost ? data.room.guestNick : data.room.hostNick;
+            if (peerNick && peerNick !== mp.remote.nick) {
+              mp.remote.nick = peerNick;
+              updateNameTagSprite(remoteTag, mp.remote.nick, mp.remote.hp, mp.remote.maxHp);
+            }
+            if (!mp.isHost && data.room.mode && data.room.mode !== mp.mode) {
+              mp.mode = data.room.mode;
+              applyMultiplayerSpawn();
+            }
+            if (!mp.isHost && data.room.started && !mp.matchStarted) {
+              startMultiplayerMatch(true);
+            }
+          }
+          if (relayState.connected && !wasConn && !mp.helloAck) {
+            mp.helloAck = true;
+            remoteHero3D.visible = true;
+            showToast('Игрок ' + mp.remote.nick + ' подключился!');
+            playSfx('ring');
+          }
+          if (relayState.connected && !isP2pOpen() && data.peerState) {
+            handleMpPacket(data.peerState);
+          }
+          if (Array.isArray(data.peerEvents)) {
+            for (const ev of data.peerEvents) handleMpPacket(ev);
+          }
+          updateMpBannerUI();
+        }
+      } catch (_) {
+      } finally {
+        relayState.inFlight = false;
+      }
+    };
+
+    relayState.timer = setInterval(tickRelay, 90);
+    tickRelay();
+  }
+
   function initPeerMultiplayer() {
     if (!mp.enabled || mp.code.length !== 4) return;
     applyMultiplayerSpawn();
@@ -1624,18 +1829,43 @@ import { Peer } from 'peerjs';
 
     if (btnMpCopy) btnMpCopy.addEventListener('click', copyRoomCode);
     if (btnLobbyCopy) btnLobbyCopy.addEventListener('click', copyRoomCode);
+
+    // Host live mode switcher inside Lobby
+    lobbyModeBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!mp.isHost) return;
+        const m = btn.getAttribute('data-lobby-mode');
+        if (m !== 'pvp' && m !== 'coop' && m !== 'free') return;
+        mp.mode = m;
+        applyMultiplayerSpawn();
+        updateMpBannerUI();
+        mpSendEvent({ t: 'mode', mode: m });
+        fetch(MP_RELAY_API + '/api/room/mode', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: mp.code, mode: m })
+        }).catch(() => {});
+      });
+    });
+
     if (btnLobbyStart) {
       btnLobbyStart.addEventListener('click', () => {
-        if (mp.isHost && mp.connected) startMultiplayerMatch(false);
+        if (mp.isHost && isAnyMpConnected()) startMultiplayerMatch(false);
       });
     }
     if (btnLobbyLeave) {
       btnLobbyLeave.addEventListener('click', () => {
+        relayState.active = false;
+        if (relayState.timer) clearInterval(relayState.timer);
         if (mp.peer) { try { mp.peer.destroy(); } catch (_) {} }
         window.location.href = './schreba-game.html#rooms';
       });
     }
 
+    // 1. Start Render Cloud Relay immediately (100% reliable on 4G/5G/iPhone/Android/Web)
+    startCloudRelay();
+
+    // 2. Also start direct PeerJS P2P in parallel for ultra-low latency when NAT allows
     const peerCfg = {
       debug: 1,
       config: {
@@ -1647,7 +1877,6 @@ import { Peer } from 'peerjs';
       }
     };
 
-    // Unique game-specific PeerJS room ID prefix so 4-digit codes never collide globally
     const roomPeerId = 'schreba-openworld-3d-v2-' + mp.code;
     const peer = mp.isHost ? new Peer(roomPeerId, peerCfg) : new Peer(undefined, peerCfg);
     mp.peer = peer;
@@ -1655,12 +1884,10 @@ import { Peer } from 'peerjs';
     function onChannelOpen(conn, isMove) {
       mp.connected = true;
       updateMpBannerUI();
-      // Exchange handshake & position strictly AFTER conn.on('open')
       if (!isMove) {
         mpSendEvent({ t: 'hello', nick: mp.nick, mode: mp.mode });
         sendInitialPositionNow();
         mpSendEvent({ t: 'ping', ts: performance.now() });
-        // Joiner opens secondary unreliable 25Hz movement channel AFTER reliable channel is open (avoids mobile NAT ICE collision)
         if (!mp.isHost && !mp.moveConn && mp.peer && !mp.peer.destroyed) {
           try {
             const cMove = mp.peer.connect(roomPeerId, { label: 'move', reliable: false, serialization: 'json' });
@@ -1684,7 +1911,7 @@ import { Peer } from 'peerjs';
       conn.on('close', () => {
         if (isMove) mp.moveConn = null;
         else mp.evConn = null;
-        if (!mp.moveConn && !mp.evConn) {
+        if (!isAnyMpConnected()) {
           mp.connected = false;
           mp.helloAck = false;
           mp.pingMs = 0;
@@ -1699,9 +1926,6 @@ import { Peer } from 'peerjs';
       if (mp.isHost) {
         updateMpBannerUI();
       } else {
-        elMpStatusText.textContent = 'Соединение с #' + mp.code + '…';
-        if (elMpLobbyStatus) elMpLobbyStatus.textContent = 'Соединение с #' + mp.code + '…';
-        // Open reliable channel FIRST; unreliable 25Hz move channel opens cleanly right after
         const cEv = peer.connect(roomPeerId, { label: 'events', reliable: true, serialization: 'json' });
         attachConn(cEv);
       }
@@ -1717,15 +1941,9 @@ import { Peer } from 'peerjs';
       }
     });
 
-    peer.on('error', (err) => {
-      const msg = err && err.type === 'peer-unavailable'
-        ? 'Комната #' + mp.code + ' не найдена'
-        : err && err.type === 'unavailable-id'
-          ? 'Код #' + mp.code + ' занят, создайте новый'
-          : 'Ошибка сети: ' + (err && err.type ? err.type : 'сбой');
-      elMpStatusText.textContent = msg;
-      if (elMpLobbyStatus) elMpLobbyStatus.textContent = msg;
-      showToast(msg);
+    peer.on('error', () => {
+      // Cloud Relay keeps room working even if PeerJS signaling/NAT fails!
+      updateMpBannerUI();
     });
   }
 

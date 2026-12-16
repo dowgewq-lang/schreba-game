@@ -210,29 +210,30 @@
     #modalConfirmBtn:hover {
       background: linear-gradient(180deg, #c084fc 0%, #9333ea 100%);
     }
-    .sg-rooms-card { max-width: 440px; max-height: 92vh; overflow-y: auto; }
+    .sg-rooms-card { max-width: 460px; max-height: calc(100dvh - 20px); overflow-y: auto; -webkit-overflow-scrolling: touch; margin: auto; }
     .sg-rooms-sub { font-size: 12.5px; color: #c4b5fd; margin: -2px 0 12px; line-height: 1.4; }
     .sg-rooms-sec { margin-bottom: 12px; }
     .sg-rooms-label { font-size: 12px; font-weight: 800; color: #d8b4fe; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.04em; }
-    .sg-rooms-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .sg-rooms-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
     .sg-mode-opt {
-      padding: 11px 10px; border-radius: 12px; min-height: 54px;
+      padding: 10px 6px; border-radius: 12px; min-height: 52px;
       border: 1.5px solid rgba(192, 132, 252, 0.3); background: rgba(255, 255, 255, 0.06);
-      color: #e9d5ff; font-size: 12.5px; font-weight: 800; cursor: pointer; text-align: center;
+      color: #e9d5ff; font-size: 12px; font-weight: 800; cursor: pointer; text-align: center;
       display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
     }
-    .sg-mode-opt small { font-size: 10.5px; font-weight: 600; color: #c4b5fd; }
+    .sg-mode-opt small { font-size: 10px; font-weight: 600; color: #c4b5fd; }
     .sg-mode-opt.active {
-      border-color: #facc15; background: rgba(250, 204, 21, 0.16); color: #ffffff;
+      border-color: #a855f7; background: rgba(168, 85, 247, 0.28); color: #ffffff;
+      box-shadow: 0 0 14px rgba(168, 85, 247, 0.35);
     }
     .sg-code-box {
       display: none; margin-top: 10px; padding: 12px; border-radius: 14px;
-      background: rgba(12, 4, 24, 0.85); border: 1.5px solid rgba(250, 204, 21, 0.65);
+      background: rgba(12, 4, 24, 0.85); border: 1.5px solid rgba(192, 132, 252, 0.65);
       text-align: center;
     }
     .sg-code-box.open { display: block; }
     .sg-code-digits {
-      font-family: 'Montserrat', sans-serif; font-size: 32px; font-weight: 900;
+      font-family: 'Montserrat', sans-serif; font-size: 30px; font-weight: 900;
       letter-spacing: 0.22em; color: #fde047; margin: 4px 0 10px;
     }
     .sg-rooms-row { display: flex; gap: 8px; }
@@ -266,10 +267,10 @@
   <div id="roomsModal" class="modal-backdrop">
     <div class="modal-card sg-rooms-card">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-        <h3 class="sg-prompt-title" style="margin:0">Комнаты (Онлайн P2P)</h3>
+        <h3 class="sg-prompt-title" style="margin:0">Комнаты (Онлайн)</h3>
         <button id="roomsCloseBtn" type="button" style="width:36px;height:36px;border-radius:999px;border:0;background:rgba(255,255,255,0.12);color:#e9d5ff;font-size:15px;font-weight:800;cursor:pointer">✕</button>
       </div>
-      <div class="sg-rooms-sub">Мультиплеер напрямую между устройствами (PeerJS + Google STUN, работает по Wi-Fi и 4G/5G).</div>
+      <div class="sg-rooms-sub">Играйте вдвоём с сайта и Android APK (облачный сервер + PeerJS P2P — работает по Wi-Fi и 4G/5G).</div>
 
       <div class="sg-rooms-sec">
         <div class="sg-rooms-label">Ваш ник</div>
@@ -281,11 +282,15 @@
         <div class="sg-rooms-modes">
           <button type="button" class="sg-mode-opt active" id="roomModePvp" data-room-mode="pvp">
             <span>1 на 1</span>
-            <small>Открытый мир</small>
+            <small>Дуэль PvP</small>
           </button>
           <button type="button" class="sg-mode-opt" id="roomModeCoop" data-room-mode="coop">
-            <span>Против Босса</span>
+            <span>Босс 3D</span>
             <small>Кооператив</small>
+          </button>
+          <button type="button" class="sg-mode-opt" id="roomModeFree" data-room-mode="free">
+            <span>Свободный</span>
+            <small>Полёт вдвоём</small>
           </button>
         </div>
       </div>
@@ -9314,6 +9319,7 @@
       const roomNickInput = document.getElementById('roomNickInput');
       const roomModePvp = document.getElementById('roomModePvp');
       const roomModeCoop = document.getElementById('roomModeCoop');
+      const roomModeFree = document.getElementById('roomModeFree');
       const btnCreateRoom = document.getElementById('btnCreateRoom');
       const roomCodeBox = document.getElementById('roomCodeBox');
       const roomCodeValue = document.getElementById('roomCodeValue');
@@ -9337,9 +9343,10 @@
       }
 
       function setRoomMode(m) {
-        selectedRoomMode = m === 'coop' ? 'coop' : 'pvp';
-        roomModePvp.classList.toggle('active', selectedRoomMode === 'pvp');
-        roomModeCoop.classList.toggle('active', selectedRoomMode === 'coop');
+        selectedRoomMode = (m === 'coop' || m === 'free') ? m : 'pvp';
+        if (roomModePvp) roomModePvp.classList.toggle('active', selectedRoomMode === 'pvp');
+        if (roomModeCoop) roomModeCoop.classList.toggle('active', selectedRoomMode === 'coop');
+        if (roomModeFree) roomModeFree.classList.toggle('active', selectedRoomMode === 'free');
       }
 
       function syncRoomNick() {
@@ -9353,6 +9360,7 @@
       if (roomsModal) roomsModal.addEventListener('click', (e) => { if (e.target === roomsModal) closeRoomsModal(); });
       if (roomModePvp) roomModePvp.addEventListener('click', () => setRoomMode('pvp'));
       if (roomModeCoop) roomModeCoop.addEventListener('click', () => setRoomMode('coop'));
+      if (roomModeFree) roomModeFree.addEventListener('click', () => setRoomMode('free'));
 
       if (btnCreateRoom) {
         btnCreateRoom.addEventListener('click', () => {
@@ -9382,7 +9390,7 @@
         btnStartHostRoom.addEventListener('click', () => {
           const nick = syncRoomNick();
           const code = generatedRoomCode || String(1000 + Math.floor(Math.random() * 9000));
-          window.location.href = './open-world.html?mp=host&code=' + encodeURIComponent(code) + '&mode=' + encodeURIComponent(selectedRoomMode) + '&nick=' + encodeURIComponent(nick);
+          window.location.href = './open-world.html?v=9&mp=host&code=' + encodeURIComponent(code) + '&mode=' + encodeURIComponent(selectedRoomMode) + '&nick=' + encodeURIComponent(nick);
         });
       }
 
@@ -9394,7 +9402,7 @@
             return;
           }
           const nick = syncRoomNick();
-          window.location.href = './open-world.html?mp=join&code=' + encodeURIComponent(code) + '&nick=' + encodeURIComponent(nick);
+          window.location.href = './open-world.html?v=9&mp=join&code=' + encodeURIComponent(code) + '&nick=' + encodeURIComponent(nick);
         });
       }
 
