@@ -12,17 +12,74 @@ const SITE_ROOT = path.resolve(__dirname, '..');
 
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
+const GIST_ID = (process.env.GIST_ID || '').trim();
+const GIST_TOKEN = (process.env.GIST_TOKEN || '').trim();
+
+let dbCache = null;
+let gistTimer = null;
+
 function loadDb() {
+  if (dbCache) return dbCache;
   try {
     if (fs.existsSync(DB_FILE)) {
-      return JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+      dbCache = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+      return dbCache;
     }
   } catch (_) {}
-  return { accounts: {}, sessions: {} };
+  dbCache = { accounts: {}, sessions: {} };
+  return dbCache;
+}
+
+function scheduleGistSync() {
+  if (!GIST_ID || !GIST_TOKEN || typeof fetch !== 'function') return;
+  clearTimeout(gistTimer);
+  gistTimer = setTimeout(async () => {
+    try {
+      const payload = JSON.stringify(loadDb());
+      await fetch(`https://api.github.com/gists/${GIST_ID}`, {
+        method: 'PATCH',
+        headers: {
+          'Authorization': `Bearer ${GIST_TOKEN}`,
+          'Accept': 'application/vnd.github+json',
+          'Content-Type': 'application/json',
+          'User-Agent': 'schreba-game-server'
+        },
+        body: JSON.stringify({ files: { 'accounts.json': { content: payload } } })
+      });
+    } catch (_) {}
+  }, 1200);
+}
+
+async function hydrateFromGist() {
+  if (!GIST_ID || !GIST_TOKEN || typeof fetch !== 'function') return;
+  try {
+    const res = await fetch(`https://api.github.com/gists/${GIST_ID}`, {
+      headers: {
+        'Authorization': `Bearer ${GIST_TOKEN}`,
+        'Accept': 'application/vnd.github+json',
+        'User-Agent': 'schreba-game-server'
+      }
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    const content = data && data.files && data.files['accounts.json'] && data.files['accounts.json'].content;
+    if (content) {
+      const parsed = JSON.parse(content);
+      if (parsed && typeof parsed.accounts === 'object') {
+        dbCache = { accounts: parsed.accounts || {}, sessions: parsed.sessions || {} };
+        fs.writeFileSync(DB_FILE, JSON.stringify(dbCache, null, 2), 'utf8');
+        console.log('Hydrated accounts from private GitHub Gist:', Object.keys(dbCache.accounts).length);
+      }
+    }
+  } catch (_) {}
 }
 
 function saveDb(db) {
-  fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), 'utf8');
+  dbCache = db;
+  try {
+    fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), 'utf8');
+  } catch (_) {}
+  scheduleGistSync();
 }
 
 function hashPassword(password, salt) {
@@ -86,7 +143,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname === '/api/health') {
-    return sendJson(res, 200, { ok: true, service: 'schreba-game-auth' });
+    return sendJson(res, 200, { ok: true, service: 'schreba-game-auth', persistentGist: Boolean(GIST_ID && GIST_TOKEN) });
   }
 
   if (pathname === '/api/register' && req.method === 'POST') {
@@ -146,6 +203,52 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // Auto-restore account after free-tier container restart/redeploy
+  if (pathname === '/api/restore' && req.method === 'POST') {
+    try {
+      const { nick, salt, hash, createdAt, progress, openWorld } = await readBody(req);
+      const cleanNick = String(nick || '').trim();
+      const norm = cleanNick.toLowerCase();
+      if (cleanNick.length < 3 || cleanNick.length > 16 || !salt || !hash || String(hash).length !== 64) {
+        return sendJson(res, 400, { error: 'Некорректные данные восстановления.' });
+      }
+      const db = loadDb();
+      const existing = db.accounts[norm];
+      if (existing) {
+        if (existing.salt !== salt || existing.hash !== hash) {
+          return sendJson(res, 409, { error: 'Аккаунт уже существует на сервере.' });
+        }
+        if (progress && !existing.progress) existing.progress = progress;
+        if (openWorld && !existing.openWorld) existing.openWorld = openWorld;
+        existing.updatedAt = Date.now();
+      } else {
+        db.accounts[norm] = {
+          nick: cleanNick,
+          salt: String(salt),
+          hash: String(hash),
+          createdAt: Number(createdAt) || Date.now(),
+          updatedAt: Date.now(),
+          progress: progress || null,
+          openWorld: openWorld || null
+        };
+      }
+      const token = crypto.randomBytes(24).toString('hex');
+      db.sessions[token] = norm;
+      saveDb(db);
+      const acc = db.accounts[norm];
+      return sendJson(res, 200, {
+        ok: true,
+        nick: acc.nick,
+        token,
+        createdAt: acc.createdAt,
+        progress: acc.progress || null,
+        openWorld: acc.openWorld || null
+      });
+    } catch (_) {
+      return sendJson(res, 400, { error: 'Не удалось восстановить аккаунт.' });
+    }
+  }
+
   if (pathname === '/api/save' && req.method === 'POST') {
     try {
       const auth = String(req.headers.authorization || '');
@@ -178,6 +281,8 @@ const server = http.createServer(async (req, res) => {
   fs.createReadStream(fullPath).pipe(res);
 });
 
-server.listen(PORT, () => {
-  console.log(`Schreba Game server listening on port ${PORT}`);
+hydrateFromGist().finally(() => {
+  server.listen(PORT, () => {
+    console.log(`Schreba Game server listening on port ${PORT}`);
+  });
 });

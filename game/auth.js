@@ -309,6 +309,37 @@
     return { ok: true, user, mode: 'local' };
   }
 
+  async function restoreAccountToCloud(acc, normNick) {
+    const api = getApiBase();
+    if (!api || !acc || !acc.salt || !acc.hash) return null;
+    try {
+      const res = await fetch(api + '/api/restore', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          nick: acc.nick,
+          salt: acc.salt,
+          hash: acc.hash,
+          createdAt: acc.createdAt || Date.now(),
+          progress: acc.progress || readActiveProgress(),
+          openWorld: acc.openWorld || readActiveOpenWorld()
+        })
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (data && data.ok && data.token) {
+        const session = safeReadJson(SESSION_KEY, null);
+        if (session && session.normNick === normNick) {
+          session.token = data.token;
+          session.mode = 'cloud';
+          safeWriteJson(SESSION_KEY, session);
+        }
+        return data;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   async function login(nick, password) {
     const check = validateCredentials(nick, password);
     if (!check.ok) return check;
@@ -322,32 +353,52 @@
           body: JSON.stringify({ nick: check.nick, password: check.password })
         });
         const data = await res.json();
-        if (!res.ok) return { ok: false, error: data.error || 'Неверный ник или пароль.' };
-        syncCurrentProgress();
-        const accounts = getAccounts();
-        const salt = makeSalt();
-        const hash = await hashPassword(check.password, salt);
-        const restored = writeNickToActiveProgress(data.nick || check.nick, data.progress, data.openWorld);
-        accounts[check.normNick] = {
-          nick: data.nick || check.nick,
-          salt,
-          hash,
-          createdAt: data.createdAt || Date.now(),
-          updatedAt: Date.now(),
-          progress: restored,
-          openWorld: data.openWorld || readActiveOpenWorld()
-        };
-        safeWriteJson(ACCOUNTS_KEY, accounts);
-        safeWriteJson(SESSION_KEY, {
-          normNick: check.normNick,
-          nick: data.nick || check.nick,
-          token: data.token || '',
-          mode: 'cloud',
-          loggedInAt: Date.now()
-        });
-        const user = getCurrentUser();
-        emitChange(user);
-        return { ok: true, user, mode: 'cloud' };
+        if (res.ok) {
+          syncCurrentProgress();
+          const accounts = getAccounts();
+          const salt = makeSalt();
+          const hash = await hashPassword(check.password, salt);
+          const restored = writeNickToActiveProgress(data.nick || check.nick, data.progress, data.openWorld);
+          accounts[check.normNick] = {
+            nick: data.nick || check.nick,
+            salt,
+            hash,
+            createdAt: data.createdAt || Date.now(),
+            updatedAt: Date.now(),
+            progress: restored,
+            openWorld: data.openWorld || readActiveOpenWorld()
+          };
+          safeWriteJson(ACCOUNTS_KEY, accounts);
+          safeWriteJson(SESSION_KEY, {
+            normNick: check.normNick,
+            nick: data.nick || check.nick,
+            token: data.token || '',
+            mode: 'cloud',
+            loggedInAt: Date.now()
+          });
+          const user = getCurrentUser();
+          emitChange(user);
+          return { ok: true, user, mode: 'cloud' };
+        }
+        // If server restarted after an update, check local saved account and restore it to cloud
+        const localAccounts = getAccounts();
+        const localAcc = localAccounts[check.normNick];
+        if (localAcc && (await hashPassword(check.password, localAcc.salt)) === localAcc.hash) {
+          const restoredCloud = await restoreAccountToCloud(localAcc, check.normNick);
+          syncCurrentProgress();
+          writeNickToActiveProgress(localAcc.nick, localAcc.progress, localAcc.openWorld);
+          safeWriteJson(SESSION_KEY, {
+            normNick: check.normNick,
+            nick: localAcc.nick,
+            token: restoredCloud ? restoredCloud.token : '',
+            mode: restoredCloud ? 'cloud' : 'local',
+            loggedInAt: Date.now()
+          });
+          const user = getCurrentUser();
+          emitChange(user);
+          return { ok: true, user, mode: restoredCloud ? 'cloud' : 'local' };
+        }
+        return { ok: false, error: data.error || 'Неверный ник или пароль.' };
       } catch (_) {
         // Fallback to local verification
       }
@@ -356,7 +407,7 @@
     const accounts = getAccounts();
     const acc = accounts[check.normNick];
     if (!acc) {
-      return { ok: false, error: 'Аккаунт не найден на этом устройстве. Сначала зарегистрируйтесь.' };
+      return { ok: false, error: 'Аккаунт не найден. Сначала зарегистрируйтесь.' };
     }
     const hash = await hashPassword(check.password, acc.salt);
     if (hash !== acc.hash) {
@@ -393,6 +444,16 @@
       coins: accounts[k].progress && typeof accounts[k].progress.coins === 'number' ? accounts[k].progress.coins : 1000
     }));
   }
+
+  // Silently re-sync active logged-in account back to cloud after any server update/restart
+  setTimeout(() => {
+    const session = safeReadJson(SESSION_KEY, null);
+    if (!session || !session.normNick) return;
+    const acc = getAccounts()[session.normNick];
+    if (acc && acc.salt && acc.hash) {
+      restoreAccountToCloud(acc, session.normNick);
+    }
+  }, 1500);
 
   global.SchrebaAuth = {
     register,
