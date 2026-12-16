@@ -230,6 +230,11 @@ const server = http.createServer(async (req, res) => {
       if (cleanCode.length !== 4) return sendJson(res, 400, { error: 'Нужен 4-значный код' });
       const cleanPid = String(pid || ('p_' + crypto.randomBytes(6).toString('hex'))).slice(0, 32);
       const cleanNick = String(nick || 'Хост').trim().slice(0, 16) || 'Хост';
+      const dbCheck = loadDb();
+      const accCheck = dbCheck.accounts && dbCheck.accounts[cleanNick.toLowerCase()];
+      if (accCheck && accCheck.banned && !accCheck.verified) {
+        return sendJson(res, 403, { error: 'Аккаунт забанен! Причина: ' + (accCheck.banReason || 'Нарушение правил'), banned: true });
+      }
       const cleanMode = mode === 'coop' || mode === 'free' ? mode : 'pvp';
       const now = Date.now();
       const room = {
@@ -269,6 +274,11 @@ const server = http.createServer(async (req, res) => {
       pruneRoomPlayers(room, now);
       const cleanPid = String(pid || ('p_' + crypto.randomBytes(6).toString('hex'))).slice(0, 32);
       const cleanNick = String(nick || 'Игрок').trim().slice(0, 16) || 'Игрок';
+      const dbJoin = loadDb();
+      const accJoin = dbJoin.accounts && dbJoin.accounts[cleanNick.toLowerCase()];
+      if (accJoin && accJoin.banned && !accJoin.verified) {
+        return sendJson(res, 403, { error: 'Аккаунт забанен! Причина: ' + (accJoin.banReason || 'Нарушение правил'), banned: true });
+      }
 
       if (room.players[cleanPid]) {
         room.players[cleanPid].nick = cleanNick;
@@ -404,6 +414,41 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  function ensureAccountUid(db, acc) {
+    if (!db.nextUid || db.nextUid < 1001) {
+      let maxId = 1000;
+      for (const a of Object.values(db.accounts || {})) {
+        if (a && typeof a.uid === 'number' && a.uid > maxId) maxId = a.uid;
+      }
+      db.nextUid = maxId + 1;
+    }
+    if (!acc.uid) {
+      acc.uid = db.nextUid++;
+    }
+    if (typeof acc.verified !== 'boolean') acc.verified = false;
+    if (typeof acc.banned !== 'boolean') acc.banned = false;
+    return acc.uid;
+  }
+
+  function findAccountByTarget(db, target) {
+    const raw = String(target || '').trim();
+    if (!raw) return null;
+    const numMatch = raw.match(/^#?(\d+)$/);
+    if (numMatch) {
+      const uid = Number(numMatch[1]);
+      for (const [norm, acc] of Object.entries(db.accounts || {})) {
+        ensureAccountUid(db, acc);
+        if (acc.uid === uid) return { norm, acc };
+      }
+    }
+    const norm = raw.toLowerCase();
+    if (db.accounts && db.accounts[norm]) {
+      ensureAccountUid(db, db.accounts[norm]);
+      return { norm, acc: db.accounts[norm] };
+    }
+    return null;
+  }
+
   if (pathname === '/api/register' && req.method === 'POST') {
     try {
       const { nick, password, progress, openWorld } = await readBody(req);
@@ -419,18 +464,31 @@ const server = http.createServer(async (req, res) => {
       const salt = crypto.randomBytes(16).toString('hex');
       const hash = hashPassword(password, salt);
       const token = crypto.randomBytes(24).toString('hex');
-      db.accounts[norm] = {
+      const acc = {
         nick: cleanNick,
         salt,
         hash,
+        verified: false,
+        banned: false,
+        banReason: '',
         createdAt: Date.now(),
         updatedAt: Date.now(),
         progress: progress || null,
         openWorld: openWorld || null
       };
+      ensureAccountUid(db, acc);
+      db.accounts[norm] = acc;
       db.sessions[token] = norm;
       saveDb(db);
-      return sendJson(res, 200, { ok: true, nick: cleanNick, token, progress: progress || null, openWorld: openWorld || null });
+      return sendJson(res, 200, {
+        ok: true,
+        uid: acc.uid,
+        nick: cleanNick,
+        verified: false,
+        token,
+        progress: progress || null,
+        openWorld: openWorld || null
+      });
     } catch (e) {
       return sendJson(res, 400, { error: 'Некорректный запрос.' });
     }
@@ -445,12 +503,21 @@ const server = http.createServer(async (req, res) => {
       if (!acc || hashPassword(String(password || ''), acc.salt) !== acc.hash) {
         return sendJson(res, 401, { error: 'Неверный ник или пароль.' });
       }
+      ensureAccountUid(db, acc);
+      if (acc.banned && !acc.verified) {
+        return sendJson(res, 403, {
+          error: 'Аккаунт забанен! Причина: ' + (acc.banReason || 'Нарушение правил'),
+          banned: true
+        });
+      }
       const token = crypto.randomBytes(24).toString('hex');
       db.sessions[token] = norm;
       saveDb(db);
       return sendJson(res, 200, {
         ok: true,
+        uid: acc.uid,
         nick: acc.nick,
+        verified: !!acc.verified,
         token,
         createdAt: acc.createdAt,
         progress: acc.progress || null,
@@ -461,10 +528,10 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // Auto-restore account after free-tier container restart/redeploy
+  // Auto-restore account after free-tier container restart/redeploy (preserves uid & verified)
   if (pathname === '/api/restore' && req.method === 'POST') {
     try {
-      const { nick, salt, hash, createdAt, progress, openWorld } = await readBody(req);
+      const { nick, salt, hash, uid, verified, createdAt, progress, openWorld } = await readBody(req);
       const cleanNick = String(nick || '').trim();
       const norm = cleanNick.toLowerCase();
       if (cleanNick.length < 3 || cleanNick.length > 16 || !salt || !hash || String(hash).length !== 64) {
@@ -473,22 +540,36 @@ const server = http.createServer(async (req, res) => {
       const db = loadDb();
       const existing = db.accounts[norm];
       if (existing) {
+        ensureAccountUid(db, existing);
         if (existing.salt !== salt || existing.hash !== hash) {
           return sendJson(res, 409, { error: 'Аккаунт уже существует на сервере.' });
+        }
+        if (existing.banned && !existing.verified) {
+          return sendJson(res, 403, {
+            error: 'Аккаунт забанен! Причина: ' + (existing.banReason || 'Нарушение правил'),
+            banned: true
+          });
         }
         if (progress && !existing.progress) existing.progress = progress;
         if (openWorld && !existing.openWorld) existing.openWorld = openWorld;
         existing.updatedAt = Date.now();
       } else {
-        db.accounts[norm] = {
+        const accNew = {
+          uid: typeof uid === 'number' && uid >= 1001 ? uid : undefined,
           nick: cleanNick,
           salt: String(salt),
           hash: String(hash),
+          verified: Boolean(verified),
+          banned: false,
+          banReason: '',
           createdAt: Number(createdAt) || Date.now(),
           updatedAt: Date.now(),
           progress: progress || null,
           openWorld: openWorld || null
         };
+        ensureAccountUid(db, accNew);
+        if (accNew.uid >= (db.nextUid || 1001)) db.nextUid = accNew.uid + 1;
+        db.accounts[norm] = accNew;
       }
       const token = crypto.randomBytes(24).toString('hex');
       db.sessions[token] = norm;
@@ -496,7 +577,9 @@ const server = http.createServer(async (req, res) => {
       const acc = db.accounts[norm];
       return sendJson(res, 200, {
         ok: true,
+        uid: acc.uid,
         nick: acc.nick,
+        verified: !!acc.verified,
         token,
         createdAt: acc.createdAt,
         progress: acc.progress || null,
@@ -516,6 +599,9 @@ const server = http.createServer(async (req, res) => {
       if (!norm || !db.accounts[norm]) {
         return sendJson(res, 401, { error: 'Сессия недействительна.' });
       }
+      if (db.accounts[norm].banned && !db.accounts[norm].verified) {
+        return sendJson(res, 403, { error: 'Аккаунт забанен.', banned: true });
+      }
       const { progress, openWorld } = await readBody(req);
       if (progress) db.accounts[norm].progress = progress;
       if (openWorld) db.accounts[norm].openWorld = openWorld;
@@ -524,6 +610,99 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     } catch (_) {
       return sendJson(res, 400, { error: 'Не удалось сохранить прогресс.' });
+    }
+  }
+
+  // =========================================================================
+  // Admin Panel API: Accounts list, Ban / Unban (by Nick or #ID), Verified ✓
+  // =========================================================================
+  if (pathname === '/api/admin/accounts' && req.method === 'GET') {
+    const db = loadDb();
+    let changed = false;
+    const list = Object.values(db.accounts || {}).map((acc) => {
+      const hadUid = !!acc.uid;
+      ensureAccountUid(db, acc);
+      if (!hadUid) changed = true;
+      return {
+        uid: acc.uid,
+        nick: acc.nick,
+        verified: !!acc.verified,
+        banned: !!acc.banned,
+        banReason: acc.banReason || '',
+        coins: acc.progress && typeof acc.progress.coins === 'number' ? acc.progress.coins : 1000
+      };
+    });
+    if (changed) saveDb(db);
+    list.sort((a, b) => a.uid - b.uid);
+    return sendJson(res, 200, { ok: true, accounts: list });
+  }
+
+  if (pathname === '/api/admin/ban' && req.method === 'POST') {
+    try {
+      const { target, reason } = await readBody(req);
+      const db = loadDb();
+      const found = findAccountByTarget(db, target);
+      if (!found) return sendJson(res, 404, { error: 'Игрок «' + String(target || '') + '» не найден.' });
+      if (found.acc.verified) {
+        return sendJson(res, 403, {
+          error: 'Невозможно забанить ' + found.acc.nick + ' (#' + found.acc.uid + ') — у него есть галочка ✓ (иммунитет)!'
+        });
+      }
+      found.acc.banned = true;
+      found.acc.banReason = String(reason || 'Забанен администратором').trim().slice(0, 100);
+      found.acc.updatedAt = Date.now();
+      // Invalidate active sessions of banned user
+      for (const [tok, n] of Object.entries(db.sessions || {})) {
+        if (n === found.norm) delete db.sessions[tok];
+      }
+      saveDb(db);
+      return sendJson(res, 200, {
+        ok: true,
+        account: { uid: found.acc.uid, nick: found.acc.nick, banned: true, banReason: found.acc.banReason }
+      });
+    } catch (_) {
+      return sendJson(res, 400, { error: 'Ошибка при бане.' });
+    }
+  }
+
+  if (pathname === '/api/admin/unban' && req.method === 'POST') {
+    try {
+      const { target } = await readBody(req);
+      const db = loadDb();
+      const found = findAccountByTarget(db, target);
+      if (!found) return sendJson(res, 404, { error: 'Игрок «' + String(target || '') + '» не найден.' });
+      found.acc.banned = false;
+      found.acc.banReason = '';
+      found.acc.updatedAt = Date.now();
+      saveDb(db);
+      return sendJson(res, 200, {
+        ok: true,
+        account: { uid: found.acc.uid, nick: found.acc.nick, banned: false }
+      });
+    } catch (_) {
+      return sendJson(res, 400, { error: 'Ошибка при разбане.' });
+    }
+  }
+
+  if (pathname === '/api/admin/verify' && req.method === 'POST') {
+    try {
+      const { target, verified } = await readBody(req);
+      const db = loadDb();
+      const found = findAccountByTarget(db, target);
+      if (!found) return sendJson(res, 404, { error: 'Игрок «' + String(target || '') + '» не найден.' });
+      found.acc.verified = Boolean(verified);
+      if (found.acc.verified) {
+        found.acc.banned = false;
+        found.acc.banReason = '';
+      }
+      found.acc.updatedAt = Date.now();
+      saveDb(db);
+      return sendJson(res, 200, {
+        ok: true,
+        account: { uid: found.acc.uid, nick: found.acc.nick, verified: found.acc.verified }
+      });
+    } catch (_) {
+      return sendJson(res, 400, { error: 'Ошибка выдачи галочки.' });
     }
   }
 

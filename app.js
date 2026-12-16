@@ -555,24 +555,29 @@
 
   function updateAuthUI() {
     const user = window.SchrebaAuth ? window.SchrebaAuth.getCurrentUser() : null;
+    const badgeHtml = user && user.verified
+      ? ' <span style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:#38bdf8;color:#07131e;font-size:11px;font-weight:900;margin-left:4px" title="Галочка · Иммунитет от бана">✓</span>'
+      : '';
+    const idLabel = user && user.uid ? (' · ID #' + user.uid) : '';
     if (navAuthBtn) {
       if (user) {
-        navAuthBtn.innerHTML = '<span class="nav-user-dot"></span>' + user.nick;
+        navAuthBtn.innerHTML = '<span class="nav-user-dot"></span>' + user.nick + badgeHtml;
       } else {
         navAuthBtn.textContent = 'Вход / Регистрация';
       }
     }
     if (btnHeroAuth) {
-      btnHeroAuth.textContent = user ? ('Аккаунт: ' + user.nick) : 'Войти / Регистрация';
+      btnHeroAuth.innerHTML = user ? ('Аккаунт: ' + user.nick + badgeHtml) : 'Войти / Регистрация';
     }
     if (user) {
       if (siteAuthGuest) siteAuthGuest.style.display = 'none';
       if (siteAuthUser) siteAuthUser.style.display = 'block';
-      if (siteUserNick) siteUserNick.textContent = user.nick;
+      if (siteUserNick) siteUserNick.innerHTML = user.nick + badgeHtml;
       if (siteUserMeta) {
         const coinsText = statCoins ? statCoins.textContent : '1 000';
         const bestText = statBest ? statBest.textContent : '0';
-        siteUserMeta.textContent = 'Монеты: ' + coinsText + ' · Рекорд: ' + bestText + ' · Ник синхронизирован с 3D-комнатами';
+        const premTxt = user.verified ? ' · Галочка ✓ (Иммунитет)' : '';
+        siteUserMeta.textContent = 'Монеты: ' + coinsText + ' · Рекорд: ' + bestText + idLabel + premTxt;
       }
     } else {
       if (siteAuthGuest) siteAuthGuest.style.display = 'block';

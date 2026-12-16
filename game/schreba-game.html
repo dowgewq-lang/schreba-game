@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
-  <script src="./auth.js?v=8"></script>
+  <script src="./auth.js?v=11"></script>
   <style>
     * {
       box-sizing: border-box;
@@ -126,7 +126,7 @@
     .sg-btn { flex: 1; padding: 10px 14px; border-radius: 12px; border: 1px solid rgba(192, 132, 252, 0.35); background: rgba(255, 255, 255, 0.08); color: #e9d5ff; font-size: 14px; font-weight: 700; cursor: pointer; font-family: 'Inter', sans-serif; }
     .sg-btn:hover { background: rgba(255, 255, 255, 0.14); }
     .sg-btn-primary { background: linear-gradient(180deg, #a855f7, #7e22ce); color: #fff; border-color: rgba(255, 255, 255, 0.4); }
-    .sg-admin { max-width: 420px; }
+    .sg-admin { max-width: 440px; max-height: calc(100dvh - 20px); overflow-y: auto; -webkit-overflow-scrolling: touch; margin: auto; }
     .sg-admin-tag { font-size: 12px; font-weight: 800; color: #fb7185; margin-left: 6px; }
     .sg-admin-sec { margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid rgba(192, 132, 252, 0.2); }
     .sg-admin-label { font-size: 13px; font-weight: 700; color: #d8b4fe; margin-bottom: 8px; }
@@ -6729,6 +6729,9 @@
         saveProgress();
       }
 
+      const ADMIN_API_BASE = 'https://schreba-game-m27u.onrender.com';
+      let adminAccountsCache = [];
+
       function refreshAdminPanel() {
         if (!adminEl) return;
         adminEl.querySelector('#sgAdCoins').textContent = playerCoins.toLocaleString('ru-RU');
@@ -6737,6 +6740,47 @@
         adminEl.querySelector('#sgAdPremium').textContent = hasPremium ? 'Снять Премиум' : 'Активировать Премиум';
         adminEl.querySelector('#sgAdPremState').textContent = hasPremium ? 'Активен' : 'Выключен';
         adminEl.querySelector('#sgAdSkin').textContent = profile.selectedSkin === 'admin' ? 'Админ-скин надет' : (profile.adminSkin ? 'Надеть Админ-скин' : 'Выдать и надеть Админ-скин');
+
+        const curUser = window.SchrebaAuth ? window.SchrebaAuth.getCurrentUser() : null;
+        const isVer = Boolean(curUser && curUser.verified);
+        const verStateEl = adminEl.querySelector('#sgAdVerState');
+        const verBtnEl = adminEl.querySelector('#sgAdSelfVerify');
+        if (verStateEl) {
+          verStateEl.textContent = curUser
+            ? (isVer ? 'Есть ✓ (Иммунитет от бана)' : ('Нет · ID ' + (curUser.uid ? '#' + curUser.uid : '—')))
+            : 'Войдите в аккаунт';
+        }
+        if (verBtnEl) {
+          verBtnEl.textContent = isVer ? 'Снять галочку ✓' : 'Получить галочку ✓ + Премиум';
+        }
+      }
+
+      async function loadAdminAccounts() {
+        if (!adminEl) return;
+        const sel = adminEl.querySelector('#sgAdUserSel');
+        const msg = adminEl.querySelector('#sgAdBanMsg');
+        if (sel) sel.innerHTML = '<option value="">Загрузка списка игроков…</option>';
+        try {
+          const res = await fetch(ADMIN_API_BASE + '/api/admin/accounts');
+          const data = await res.json();
+          adminAccountsCache = (data && Array.isArray(data.accounts)) ? data.accounts : [];
+          if (!sel) return;
+          if (!adminAccountsCache.length) {
+            sel.innerHTML = '<option value="">Нет зарегистрированных игроков</option>';
+            return;
+          }
+          sel.innerHTML = '<option value="">— Выберите игрока (' + adminAccountsCache.length + ') —</option>';
+          for (const a of adminAccountsCache) {
+            const opt = document.createElement('option');
+            opt.value = a.nick;
+            const flags = (a.verified ? ' [✓ Галочка]' : '') + (a.banned ? ' [ЗАБАНЕН]' : '');
+            opt.textContent = `#${a.uid} · ${a.nick}${flags}`;
+            sel.appendChild(opt);
+          }
+          if (msg) msg.textContent = '';
+        } catch (_) {
+          if (sel) sel.innerHTML = '<option value="">Сервер просыпается… Нажмите ↻</option>';
+        }
       }
 
       function openAdminPanel() {
@@ -6751,6 +6795,18 @@
           adminEl.innerHTML =
             '<div class="modal-card sg-admin">' +
             '<h3 class="sg-prompt-title">Админ-панель <span class="sg-admin-tag">[ADMIN]</span></h3>' +
+            '<div class="sg-admin-sec"><div class="sg-admin-label">Галочка ✓ (Админ-иммунитет): <b id="sgAdVerState"></b></div>' +
+            '<div class="sg-admin-row"><button id="sgAdSelfVerify" class="sg-btn sg-btn-primary" type="button" style="width:100%">Получить галочку ✓ + Премиум</button></div></div>' +
+            '<div class="sg-admin-sec"><div class="sg-admin-label">Бан / Разбан и Галочка ✓ (по нику или #ID)</div>' +
+            '<div class="sg-admin-row"><select id="sgAdUserSel" class="sg-input"><option value="">Загрузка…</option></select>' +
+            '<button id="sgAdRefreshUsers" class="sg-btn" type="button" title="Обновить список">↻</button></div>' +
+            '<div class="sg-admin-row"><input id="sgAdTarget" class="sg-input" type="text" placeholder="Ник или ID (например #1001)" /></div>' +
+            '<div class="sg-admin-row"><input id="sgAdReason" class="sg-input" type="text" maxlength="80" placeholder="Причина бана (необязательно)" /></div>' +
+            '<div class="sg-admin-row">' +
+            '<button id="sgAdBanBtn" class="sg-btn" type="button" style="flex:1;background:rgba(220,38,38,0.85);color:#fff;border-color:#f87171">Забанить</button>' +
+            '<button id="sgAdUnbanBtn" class="sg-btn" type="button" style="flex:1;background:rgba(22,163,74,0.82);color:#fff;border-color:#4ade80">Разбанить</button>' +
+            '<button id="sgAdToggleVerBtn" class="sg-btn sg-btn-primary" type="button" style="flex:1">Выдать ✓</button>' +
+            '</div><div id="sgAdBanMsg" style="font-size:12px;color:#fde047;margin-top:4px;min-height:16px"></div></div>' +
             '<div class="sg-admin-sec"><div class="sg-admin-label">Монеты: <b id="sgAdCoins"></b></div>' +
             '<div class="sg-admin-row"><input id="sgAdAmount" class="sg-input" type="number" min="0" inputmode="numeric" placeholder="Сколько монет выдать" />' +
             '<button id="sgAdGive" class="sg-btn sg-btn-primary" type="button">Выдать</button></div>' +
@@ -6766,6 +6822,128 @@
             '<div class="sg-admin-row"><button id="sgAdSkin" class="sg-btn sg-btn-primary" type="button"></button></div></div>' +
             '<div class="sg-prompt-actions"><button id="sgAdClose" class="sg-btn" type="button">Закрыть</button></div></div>';
           document.body.appendChild(adminEl);
+
+          const setBanMsg = (txt, isErr) => {
+            const m = adminEl.querySelector('#sgAdBanMsg');
+            if (m) {
+              m.textContent = txt || '';
+              m.style.color = isErr ? '#fca5a5' : '#86efac';
+            }
+          };
+
+          const userSel = adminEl.querySelector('#sgAdUserSel');
+          const targetInp = adminEl.querySelector('#sgAdTarget');
+          const reasonInp = adminEl.querySelector('#sgAdReason');
+          userSel.addEventListener('change', () => {
+            if (userSel.value) targetInp.value = userSel.value;
+          });
+          adminEl.querySelector('#sgAdRefreshUsers').addEventListener('click', loadAdminAccounts);
+
+          adminEl.querySelector('#sgAdSelfVerify').addEventListener('click', async () => {
+            const cur = window.SchrebaAuth ? window.SchrebaAuth.getCurrentUser() : null;
+            if (!cur) {
+              showToast('Сначала войдите в аккаунт во вкладке «Аккаунт»');
+              return;
+            }
+            const nextVer = !cur.verified;
+            if (nextVer && !hasPremium) setPremium(true);
+            try {
+              const res = await fetch(ADMIN_API_BASE + '/api/admin/verify', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ target: cur.uid ? String(cur.uid) : cur.nick, verified: nextVer })
+              });
+              const data = await res.json();
+              if (res.ok && data.ok) {
+                if (window.SchrebaAuth) window.SchrebaAuth.setLocalVerified(nextVer);
+                refreshAdminPanel();
+                loadAdminAccounts();
+                showToast(nextVer ? 'Галочка ✓ и иммунитет от бана выданы!' : 'Галочка ✓ снята');
+              } else {
+                showToast((data && data.error) || 'Не удалось обновить статус на сервере');
+              }
+            } catch (_) {
+              if (window.SchrebaAuth) window.SchrebaAuth.setLocalVerified(nextVer);
+              refreshAdminPanel();
+              showToast(nextVer ? 'Галочка ✓ активирована!' : 'Галочка ✓ снята');
+            }
+          });
+
+          adminEl.querySelector('#sgAdBanBtn').addEventListener('click', async () => {
+            const target = (targetInp.value || userSel.value || '').trim();
+            if (!target) { setBanMsg('Выберите игрока или введите ник / #ID', true); return; }
+            setBanMsg('Выполняем бан…', false);
+            try {
+              const res = await fetch(ADMIN_API_BASE + '/api/admin/ban', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ target, reason: reasonInp.value || '' })
+              });
+              const data = await res.json();
+              if (!res.ok) {
+                setBanMsg(data.error || 'Не удалось забанить', true);
+                showToast(data.error || 'Ошибка бана');
+                return;
+              }
+              setBanMsg('Игрок ' + data.account.nick + ' (#' + data.account.uid + ') забанен!', false);
+              showToast('Забанен: ' + data.account.nick);
+              loadAdminAccounts();
+            } catch (_) {
+              setBanMsg('Ошибка связи с сервером', true);
+            }
+          });
+
+          adminEl.querySelector('#sgAdUnbanBtn').addEventListener('click', async () => {
+            const target = (targetInp.value || userSel.value || '').trim();
+            if (!target) { setBanMsg('Выберите игрока или введите ник / #ID', true); return; }
+            setBanMsg('Снимаем бан…', false);
+            try {
+              const res = await fetch(ADMIN_API_BASE + '/api/admin/unban', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ target })
+              });
+              const data = await res.json();
+              if (!res.ok) {
+                setBanMsg(data.error || 'Не удалось разбанить', true);
+                return;
+              }
+              setBanMsg('Игрок ' + data.account.nick + ' (#' + data.account.uid + ') разбанен!', false);
+              showToast('Разбанен: ' + data.account.nick);
+              loadAdminAccounts();
+            } catch (_) {
+              setBanMsg('Ошибка связи с сервером', true);
+            }
+          });
+
+          adminEl.querySelector('#sgAdToggleVerBtn').addEventListener('click', async () => {
+            const target = (targetInp.value || userSel.value || '').trim();
+            if (!target) { setBanMsg('Выберите игрока или введите ник / #ID', true); return; }
+            const existing = adminAccountsCache.find((a) => a.nick.toLowerCase() === target.toLowerCase() || String(a.uid) === target.replace(/^#/, ''));
+            const nextVer = existing ? !existing.verified : true;
+            try {
+              const res = await fetch(ADMIN_API_BASE + '/api/admin/verify', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ target, verified: nextVer })
+              });
+              const data = await res.json();
+              if (!res.ok) {
+                setBanMsg(data.error || 'Ошибка выдачи галочки', true);
+                return;
+              }
+              const cur = window.SchrebaAuth ? window.SchrebaAuth.getCurrentUser() : null;
+              if (cur && data.account && cur.nick.toLowerCase() === data.account.nick.toLowerCase()) {
+                window.SchrebaAuth.setLocalVerified(data.account.verified);
+              }
+              setBanMsg((data.account.verified ? 'Выдана галочка ✓ игроку ' : 'Снята галочка ✓ у ') + data.account.nick + ' (#' + data.account.uid + ')', false);
+              refreshAdminPanel();
+              loadAdminAccounts();
+            } catch (_) {
+              setBanMsg('Ошибка связи с сервером', true);
+            }
+          });
+
           const addCoins = (n) => {
             if (!isFinite(n) || n <= 0) return;
             playerCoins = Math.min(999999999, playerCoins + Math.floor(n));
@@ -6810,6 +6988,7 @@
         }
         adminEl.querySelector('#sgAdRankSel').value = String(rankIndexForMMR(profile.ranked.mmr));
         refreshAdminPanel();
+        loadAdminAccounts();
         adminEl.classList.add('open');
       }
 
@@ -9531,9 +9710,14 @@
         if (user) {
           if (authGuestView) authGuestView.style.display = 'none';
           if (authUserView) authUserView.style.display = 'block';
-          if (authUserNick) authUserNick.textContent = user.nick;
+          const badge = user.verified
+            ? ' <span style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:#38bdf8;color:#07131e;font-size:12px;font-weight:900;vertical-align:middle;margin-left:4px" title="Галочка · Иммунитет от бана">✓</span>'
+            : '';
+          if (authUserNick) authUserNick.innerHTML = user.nick + badge;
           if (authUserMeta) {
-            authUserMeta.textContent = `Монеты: ${playerCoins.toLocaleString('ru-RU')} · Рекорд: ${coffeeGame.bestScore} · Кросс-плей с сайтом и APK активен`;
+            const idStr = user.uid ? `ID: #${user.uid} · ` : '';
+            const verStr = user.verified ? ' · Галочка ✓ (Иммунитет)' : '';
+            authUserMeta.textContent = `${idStr}Монеты: ${playerCoins.toLocaleString('ru-RU')} · Рекорд: ${coffeeGame.bestScore}${verStr}`;
           }
         } else {
           if (authGuestView) authGuestView.style.display = 'block';

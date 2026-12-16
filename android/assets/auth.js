@@ -182,19 +182,37 @@
     const acc = accounts[session.normNick];
     if (!acc) {
       return {
+        uid: session.uid || null,
         nick: session.nick,
         normNick: session.normNick,
+        verified: Boolean(session.verified),
         mode: session.mode || 'local',
         createdAt: session.loggedInAt || Date.now()
       };
     }
     return {
+      uid: acc.uid || session.uid || null,
       nick: acc.nick,
       normNick: session.normNick,
+      verified: Boolean(acc.verified || session.verified),
       mode: session.mode || 'local',
       createdAt: acc.createdAt || Date.now(),
       updatedAt: acc.updatedAt || Date.now()
     };
+  }
+
+  function setLocalVerified(verified) {
+    const session = safeReadJson(SESSION_KEY, null);
+    if (!session || !session.normNick) return false;
+    session.verified = Boolean(verified);
+    safeWriteJson(SESSION_KEY, session);
+    const accounts = getAccounts();
+    if (accounts[session.normNick]) {
+      accounts[session.normNick].verified = Boolean(verified);
+      safeWriteJson(ACCOUNTS_KEY, accounts);
+    }
+    emitChange(getCurrentUser());
+    return true;
   }
 
   function syncCurrentProgress() {
@@ -249,7 +267,9 @@
         const hash = await hashPassword(check.password, salt);
         const savedProgress = writeNickToActiveProgress(data.nick || check.nick, data.progress, data.openWorld);
         accounts[check.normNick] = {
+          uid: data.uid || null,
           nick: data.nick || check.nick,
+          verified: Boolean(data.verified),
           salt,
           hash,
           createdAt: Date.now(),
@@ -259,8 +279,10 @@
         };
         safeWriteJson(ACCOUNTS_KEY, accounts);
         safeWriteJson(SESSION_KEY, {
+          uid: data.uid || null,
           normNick: check.normNick,
           nick: data.nick || check.nick,
+          verified: Boolean(data.verified),
           token: data.token || '',
           mode: 'cloud',
           loggedInAt: Date.now()
@@ -268,9 +290,7 @@
         const user = getCurrentUser();
         emitChange(user);
         return { ok: true, user, mode: 'cloud' };
-      } catch (_) {
-        // Fallback to local device account if cloud server unreachable
-      }
+      } catch (_) {}
     }
 
     const accounts = getAccounts();
@@ -278,16 +298,16 @@
       return { ok: false, error: 'Аккаунт с таким ником уже существует. Нажмите «Войти».' };
     }
 
-    // Snapshot previous logged-in user before switching
     syncCurrentProgress();
-
     const salt = makeSalt();
     const hash = await hashPassword(check.password, salt);
     const savedProgress = writeNickToActiveProgress(check.nick, null, null);
     const savedOpenWorld = readActiveOpenWorld();
 
     accounts[check.normNick] = {
+      uid: null,
       nick: check.nick,
+      verified: false,
       salt,
       hash,
       createdAt: Date.now(),
@@ -297,8 +317,10 @@
     };
     safeWriteJson(ACCOUNTS_KEY, accounts);
     safeWriteJson(SESSION_KEY, {
+      uid: null,
       normNick: check.normNick,
       nick: check.nick,
+      verified: false,
       token: '',
       mode: 'local',
       loggedInAt: Date.now()
@@ -317,7 +339,9 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          uid: acc.uid || undefined,
           nick: acc.nick,
+          verified: Boolean(acc.verified),
           salt: acc.salt,
           hash: acc.hash,
           createdAt: acc.createdAt || Date.now(),
@@ -325,14 +349,28 @@
           openWorld: acc.openWorld || readActiveOpenWorld()
         })
       });
-      if (!res.ok) return null;
       const data = await res.json();
+      if (res.status === 403 && data && data.banned) {
+        safeWriteJson(SESSION_KEY, null);
+        emitChange(null);
+        return { banned: true, error: data.error };
+      }
+      if (!res.ok) return null;
       if (data && data.ok && data.token) {
+        const accounts = getAccounts();
+        if (accounts[normNick]) {
+          if (data.uid) accounts[normNick].uid = data.uid;
+          accounts[normNick].verified = Boolean(data.verified);
+          safeWriteJson(ACCOUNTS_KEY, accounts);
+        }
         const session = safeReadJson(SESSION_KEY, null);
         if (session && session.normNick === normNick) {
+          if (data.uid) session.uid = data.uid;
+          session.verified = Boolean(data.verified);
           session.token = data.token;
           session.mode = 'cloud';
           safeWriteJson(SESSION_KEY, session);
+          emitChange(getCurrentUser());
         }
         return data;
       }
@@ -353,6 +391,9 @@
           body: JSON.stringify({ nick: check.nick, password: check.password })
         });
         const data = await res.json();
+        if (res.status === 403 && data && data.banned) {
+          return { ok: false, error: data.error || 'Аккаунт забанен!', banned: true };
+        }
         if (res.ok) {
           syncCurrentProgress();
           const accounts = getAccounts();
@@ -360,7 +401,9 @@
           const hash = await hashPassword(check.password, salt);
           const restored = writeNickToActiveProgress(data.nick || check.nick, data.progress, data.openWorld);
           accounts[check.normNick] = {
+            uid: data.uid || null,
             nick: data.nick || check.nick,
+            verified: Boolean(data.verified),
             salt,
             hash,
             createdAt: data.createdAt || Date.now(),
@@ -370,8 +413,10 @@
           };
           safeWriteJson(ACCOUNTS_KEY, accounts);
           safeWriteJson(SESSION_KEY, {
+            uid: data.uid || null,
             normNick: check.normNick,
             nick: data.nick || check.nick,
+            verified: Boolean(data.verified),
             token: data.token || '',
             mode: 'cloud',
             loggedInAt: Date.now()
@@ -380,16 +425,20 @@
           emitChange(user);
           return { ok: true, user, mode: 'cloud' };
         }
-        // If server restarted after an update, check local saved account and restore it to cloud
         const localAccounts = getAccounts();
         const localAcc = localAccounts[check.normNick];
         if (localAcc && (await hashPassword(check.password, localAcc.salt)) === localAcc.hash) {
           const restoredCloud = await restoreAccountToCloud(localAcc, check.normNick);
+          if (restoredCloud && restoredCloud.banned) {
+            return { ok: false, error: restoredCloud.error || 'Аккаунт забанен!', banned: true };
+          }
           syncCurrentProgress();
           writeNickToActiveProgress(localAcc.nick, localAcc.progress, localAcc.openWorld);
           safeWriteJson(SESSION_KEY, {
+            uid: (restoredCloud && restoredCloud.uid) || localAcc.uid || null,
             normNick: check.normNick,
             nick: localAcc.nick,
+            verified: Boolean((restoredCloud && restoredCloud.verified) || localAcc.verified),
             token: restoredCloud ? restoredCloud.token : '',
             mode: restoredCloud ? 'cloud' : 'local',
             loggedInAt: Date.now()
@@ -399,9 +448,7 @@
           return { ok: true, user, mode: restoredCloud ? 'cloud' : 'local' };
         }
         return { ok: false, error: data.error || 'Неверный ник или пароль.' };
-      } catch (_) {
-        // Fallback to local verification
-      }
+      } catch (_) {}
     }
 
     const accounts = getAccounts();
@@ -417,8 +464,10 @@
     syncCurrentProgress();
     writeNickToActiveProgress(acc.nick, acc.progress, acc.openWorld);
     safeWriteJson(SESSION_KEY, {
+      uid: acc.uid || null,
       normNick: check.normNick,
       nick: acc.nick,
+      verified: Boolean(acc.verified),
       token: '',
       mode: 'local',
       loggedInAt: Date.now()
@@ -439,13 +488,15 @@
   function listLocalAccounts() {
     const accounts = getAccounts();
     return Object.keys(accounts).map((k) => ({
+      uid: accounts[k].uid || null,
       nick: accounts[k].nick,
+      verified: Boolean(accounts[k].verified),
       createdAt: accounts[k].createdAt || 0,
       coins: accounts[k].progress && typeof accounts[k].progress.coins === 'number' ? accounts[k].progress.coins : 1000
     }));
   }
 
-  // Silently re-sync active logged-in account back to cloud after any server update/restart
+  // Silently re-sync active logged-in account back to cloud (picks up uid, verified ✓, or ban)
   setTimeout(() => {
     const session = safeReadJson(SESSION_KEY, null);
     if (!session || !session.normNick) return;
@@ -460,6 +511,7 @@
     login,
     logout,
     getCurrentUser,
+    setLocalVerified,
     syncCurrentProgress,
     listLocalAccounts,
     SESSION_KEY,
