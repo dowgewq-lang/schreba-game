@@ -412,8 +412,8 @@ button {
 .stage-shell:fullscreen .theater-bar {
   display: flex;
   position: absolute;
-  top: max(54px, calc(env(safe-area-inset-top) + 48px));
-  right: max(10px, env(safe-area-inset-right));
+  top: max(10px, calc(env(safe-area-inset-top) + 6px));
+  right: clamp(265px, 36.5vw, 370px);
   z-index: 45;
   padding: 0;
   background: transparent;
@@ -429,8 +429,8 @@ button {
 .stage-shell.is-theater #btnExitTheater,
 .stage-shell:fullscreen #btnExitTheater {
   pointer-events: auto;
-  padding: 6px 12px;
-  font-size: 0.78rem;
+  padding: 4px 10px;
+  font-size: 0.72rem;
   font-weight: 700;
   border-radius: 999px;
   background: rgba(12, 7, 22, 0.72);
