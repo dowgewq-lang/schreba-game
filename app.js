@@ -21,7 +21,27 @@
     { id: 'royal', name: 'Королевский', rarity: 'legendary', price: 5500, fx: 'Аура: Королевское сияние' },
     { id: 'galaxy', name: 'Галактика', rarity: 'legendary', price: 6500, fx: 'Аура: Звёздная пыль' },
     { id: 'ghost', name: 'Кибер-Призрак', rarity: 'mythic', price: 10000, fx: 'Аура: Призрачный шлейф' },
-    { id: 'void', name: 'Пустота', rarity: 'mythic', price: 12000, fx: 'Аура: Аура пустоты' }
+    { id: 'void', name: 'Пустота', rarity: 'mythic', price: 12000, fx: 'Аура: Аура пустоты' },
+    { id: 's11', name: 'Бизнес-Класс', rarity: 'common', price: 800, fx: 'Аура: Классика HD' },
+    { id: 's12', name: 'Хеллоу Китти', rarity: 'epic', price: 3600, fx: 'Аура: Розовые искры' },
+    { id: 's13', name: 'Панда', rarity: 'rare', price: 1700, fx: 'Аура: Бамбук HD' },
+    { id: 's14', name: 'Спецназ', rarity: 'common', price: 650, fx: 'Аура: Тактика HD' },
+    { id: 's15', name: 'Кибер-Граффити', rarity: 'rare', price: 2100, fx: 'Аура: Неон-пиксели' },
+    { id: 's16', name: 'Космонавт', rarity: 'epic', price: 3300, fx: 'Аура: Звёздная пыль' },
+    { id: 's17', name: 'Император', rarity: 'legendary', price: 5600, fx: 'Аура: Имперское золото' },
+    { id: 's18', name: 'Рубиновый Граф', rarity: 'rare', price: 2200, fx: 'Аура: Алые искры' },
+    { id: 's19', name: 'Снежная Королева', rarity: 'legendary', price: 5400, fx: 'Аура: Морозный след' },
+    { id: 's20', name: 'Золотой Дракон', rarity: 'legendary', price: 6400, fx: 'Аура: Золотое сияние' },
+    { id: 's31', name: 'Инферно', rarity: 'epic', price: 3900, fx: 'Аура: Угли и жар' },
+    { id: 's32', name: 'Абсолютный Ноль', rarity: 'legendary', price: 5900, fx: 'Аура: Крио-мороз' },
+    { id: 's33', name: 'Небесный Страж', rarity: 'legendary', price: 6100, fx: 'Аура: Небесное сияние' },
+    { id: 's34', name: 'Чёрный Рыцарь', rarity: 'epic', price: 4100, fx: 'Аура: Тёмная сталь' },
+    { id: 's35', name: 'Санта-Жреба', rarity: 'epic', price: 4000, fx: 'Аура: Новогодний мороз' },
+    { id: 's36', name: 'Пиратский Клад', rarity: 'rare', price: 2400, fx: 'Аура: Золото пиратов' },
+    { id: 's37', name: 'Владыка Тьмы', rarity: 'legendary', price: 7200, fx: 'Аура: Тёмная пустота' },
+    { id: 's38', name: 'Тень Улиц', rarity: 'common', price: 950, fx: 'Аура: Стелс HD' },
+    { id: 's39', name: 'Канеки Кен', rarity: 'mythic', price: 15000, fx: 'Аура: Багровая пустота' },
+    { id: 's40', name: 'Пепельный Демон', rarity: 'epic', price: 4300, fx: 'Аура: Пепел и пламя' }
   ];
 
   const RANKS = [
@@ -510,14 +530,16 @@
   btnLaunchCappuccino.addEventListener('click', scrollToStageAndFocus);
   btnLaunchDuel.addEventListener('click', scrollToStageAndFocus);
 
-  // Cross-Play Rooms shortcut
-  const btnLaunchRooms = document.getElementById('btnLaunchRooms');
-  if (btnLaunchRooms) {
-    btnLaunchRooms.addEventListener('click', () => {
-      gameFrame.src = './game/schreba-game.html#rooms';
-      scrollToStageAndFocus();
-    });
-  }
+  // Cross-Play Rooms shortcuts
+  ['btnLaunchRooms', 'btnLaunchRooms2D', 'btnLaunchRooms3D'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.addEventListener('click', () => {
+        gameFrame.src = './game/schreba-game.html?v=1.0-r6#rooms';
+        scrollToStageAndFocus();
+      });
+    }
+  });
 
   // Website Registration & Login modal (synced with game + APK auth.js)
   const navAuthBtn = document.getElementById('navAuthBtn');
