@@ -412,7 +412,7 @@ button {
 .stage-shell:fullscreen .theater-bar {
   display: flex;
   position: absolute;
-  top: max(8px, env(safe-area-inset-top));
+  top: max(54px, calc(env(safe-area-inset-top) + 48px));
   right: max(10px, env(safe-area-inset-right));
   z-index: 45;
   padding: 0;

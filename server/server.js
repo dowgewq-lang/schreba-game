@@ -64,7 +64,7 @@ function publicRoomInfo(room) {
     started: !!room.started,
     hostPid: room.hostPid,
     hostNick: room.hostNick,
-    maxPlayers: MAX_ROOM_PLAYERS,
+    maxPlayers: room.mode === 'duel2d' ? 2 : MAX_ROOM_PLAYERS,
     playerCount: players.length,
     players
   };
@@ -206,7 +206,7 @@ const server = http.createServer(async (req, res) => {
     const list = [];
     for (const room of mpRooms.values()) {
       const info = publicRoomInfo(room);
-      if (info.isPublic && info.playerCount > 0 && info.playerCount < MAX_ROOM_PLAYERS) {
+      if (info.isPublic && info.playerCount > 0 && info.playerCount < info.maxPlayers) {
         list.push({
           code: info.code,
           hostNick: info.hostNick,
@@ -222,6 +222,14 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { ok: true, rooms: list });
   }
 
+  if (pathname === '/api/room/info' && req.method === 'GET') {
+    cleanupRooms();
+    const cleanCode = String(urlObj.searchParams.get('code') || '').replace(/\D/g, '').slice(0, 4);
+    const room = mpRooms.get(cleanCode);
+    if (!room) return sendJson(res, 404, { error: 'Комната не найдена' });
+    return sendJson(res, 200, { ok: true, room: publicRoomInfo(room) });
+  }
+
   if (pathname === '/api/room/create' && req.method === 'POST') {
     try {
       cleanupRooms();
@@ -235,7 +243,7 @@ const server = http.createServer(async (req, res) => {
       if (accCheck && accCheck.banned && !accCheck.verified) {
         return sendJson(res, 403, { error: 'Аккаунт забанен! Причина: ' + (accCheck.banReason || 'Нарушение правил'), banned: true });
       }
-      const cleanMode = mode === 'coop' || mode === 'free' ? mode : 'pvp';
+      const cleanMode = (mode === 'coop' || mode === 'free' || mode === 'duel2d') ? mode : 'pvp';
       const now = Date.now();
       const room = {
         code: cleanCode,
@@ -284,13 +292,14 @@ const server = http.createServer(async (req, res) => {
         room.players[cleanPid].nick = cleanNick;
         room.players[cleanPid].seen = now;
       } else {
+        const roomCap = room.mode === 'duel2d' ? 2 : MAX_ROOM_PLAYERS;
         const usedSlots = new Set(Object.values(room.players).map((p) => p.slot));
         let freeSlot = -1;
-        for (let s = 0; s < MAX_ROOM_PLAYERS; s++) {
+        for (let s = 0; s < roomCap; s++) {
           if (!usedSlots.has(s)) { freeSlot = s; break; }
         }
         if (freeSlot === -1) {
-          return sendJson(res, 409, { error: 'Комната #' + cleanCode + ' заполнена (4/4)' });
+          return sendJson(res, 409, { error: 'Комната #' + cleanCode + ' заполнена (' + roomCap + '/' + roomCap + ')' });
         }
         room.players[cleanPid] = {
           pid: cleanPid,
@@ -317,7 +326,7 @@ const server = http.createServer(async (req, res) => {
       if (pid && room.hostPid && pid !== room.hostPid) {
         return sendJson(res, 403, { error: 'Только хост может менять режим' });
       }
-      room.mode = mode === 'coop' || mode === 'free' ? mode : 'pvp';
+      room.mode = (mode === 'coop' || mode === 'free' || mode === 'duel2d') ? mode : 'pvp';
       room.updatedAt = Date.now();
       return sendJson(res, 200, { ok: true, room: publicRoomInfo(room) });
     } catch (_) {
@@ -351,7 +360,7 @@ const server = http.createServer(async (req, res) => {
       if (pid && room.hostPid && pid !== room.hostPid) {
         return sendJson(res, 403, { error: 'Только хост может начать матч' });
       }
-      if (mode === 'coop' || mode === 'free' || mode === 'pvp') room.mode = mode;
+      if (mode === 'coop' || mode === 'free' || mode === 'pvp' || mode === 'duel2d') room.mode = mode;
       room.started = true;
       room.updatedAt = Date.now();
       return sendJson(res, 200, { ok: true, room: publicRoomInfo(room) });
