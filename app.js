@@ -535,7 +535,7 @@
     const el = document.getElementById(id);
     if (el) {
       el.addEventListener('click', () => {
-        gameFrame.src = './game/schreba-game.html?v=1.0-r7#rooms';
+        gameFrame.src = './game/schreba-game.html?v=1.0-r8#rooms';
         scrollToStageAndFocus();
       });
     }
