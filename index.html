@@ -2,7 +2,10 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#07050b" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Schreba Game v1.0</title>
   <meta name="description" content="Официальный сайт Schreba Game v1.0: играй онлайн в браузере или скачай Android APK. 3D открытый мир, Босс Зворочив, 30 HD-скинов (включая Канеки Кена), онлайн-комнаты 2D 1 на 1 и 3D до 4 игроков (Сайт ↔ Android APK)." />
   <meta name="keywords" content="Schreba Game, Жреба, Schreba open world, Босс Зворочив, онлайн комнаты 1 на 1, скачать APK, 3D игра онлайн, мультиплеер" />
@@ -15,8 +18,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=1.0-r10" />
-  <script src="./game/auth.js?v=1.0-r10"></script>
+  <link rel="stylesheet" href="./styles.css?v=1.0-r11" />
+  <script src="./game/auth.js?v=1.0-r11"></script>
 </head>
 <body>
   <div class="ambient-motion" aria-hidden="true">
@@ -43,15 +46,24 @@
         <a href="#rooms" class="nav-link" id="navRooms">Комнаты</a>
         <a href="#skins" class="nav-link" id="navSkins">Скины</a>
         <a href="#ranks" class="nav-link" id="navRanks">Ранги</a>
-        <a href="./trailer-v1.html?v=1.0-r10" class="nav-link" id="navTrailer">Трейлер v1.0</a>
+        <a href="./trailer-v1.html?v=1.0-r11" class="nav-link" id="navTrailer">Трейлер v1.0</a>
       </nav>
       <div class="nav-actions">
         <a href="#play" class="nav-btn nav-btn-primary" id="navPlay">Играть</a>
-        <a href="./schreba-game-debug.apk?v=1.0-r10" download="schreba-game-v1.0.apk" class="nav-btn nav-btn-apk" id="navApk">Скачать APK</a>
-        <button type="button" class="nav-btn nav-btn-auth" id="navAuthBtn">Вход / Регистрация</button>
+        <a href="./schreba-game-debug.apk?v=1.0-r11" download="schreba-game-v1.0.apk" class="nav-btn nav-btn-apk" id="navApk">Скачать APK</a>
+        <button type="button" class="nav-btn nav-btn-auth" id="navAuthBtn" aria-label="Вход / Регистрация">Вход / Регистрация</button>
       </div>
     </div>
   </header>
+
+  <nav class="mobile-quick-nav" aria-label="Быстрые разделы">
+    <a href="#modes">Режимы</a>
+    <a href="#ny-event">🎄 Ивент</a>
+    <a href="#rooms">Комнаты</a>
+    <a href="#skins">Скины</a>
+    <a href="#ranks">Ранги</a>
+    <a href="./trailer-v1.html?v=1.0-r11">🎬 Трейлер</a>
+  </nav>
 
   <div class="motion-ticker" aria-hidden="true">
     <div class="ticker-track">
@@ -61,6 +73,7 @@
       <span>3D OPEN WORLD</span><i class="ticker-dot"></i>
       <span>БОСС ЗВОРОЧИВ</span><i class="ticker-dot"></i>
       <span>КРОСС-ПЛЕЙ САЙТ ↔ APK</span><i class="ticker-dot"></i>
+      <span>🎄 НОВОГОДНИЙ ИВЕНТ И ЁЛКА</span><i class="ticker-dot"></i>
       <span>30 HD-СКИНОВ + КАНЕКИ КЕН</span><i class="ticker-dot"></i>
       <span>10 РАНГОВ + 16 ДОСТИЖЕНИЙ</span><i class="ticker-dot"></i>
       <span>SCHREBA GAME v1.0</span><i class="ticker-dot"></i>
@@ -69,6 +82,7 @@
       <span>3D OPEN WORLD</span><i class="ticker-dot"></i>
       <span>БОСС ЗВОРОЧИВ</span><i class="ticker-dot"></i>
       <span>КРОСС-ПЛЕЙ САЙТ ↔ APK</span><i class="ticker-dot"></i>
+      <span>🎄 НОВОГОДНИЙ ИВЕНТ И ЁЛКА</span><i class="ticker-dot"></i>
       <span>30 HD-СКИНОВ + КАНЕКИ КЕН</span><i class="ticker-dot"></i>
       <span>10 РАНГОВ + 16 ДОСТИЖЕНИЙ</span><i class="ticker-dot"></i>
     </div>
@@ -120,7 +134,7 @@
             <iframe
               id="gameFrame"
               class="game-frame"
-              src="./game/schreba-game.html?v=1.0-r10"
+              src="./game/schreba-game.html?v=1.0-r11"
               title="Schreba Game"
               allow="autoplay; fullscreen"
             ></iframe>
@@ -145,7 +159,7 @@
               <button type="button" class="btn btn-primary" id="btnFullscreen">На весь экран</button>
               <button type="button" class="btn" id="btnTheater" aria-pressed="false">Широкий экран</button>
               <button type="button" class="btn" id="btnReload">Перезапустить</button>
-              <a href="./game/schreba-game.html?v=1.0-r10" target="_blank" rel="noopener" class="btn" id="btnStandalone">Отдельной вкладкой</a>
+              <a href="./game/schreba-game.html?v=1.0-r11" target="_blank" rel="noopener" class="btn" id="btnStandalone">Отдельной вкладкой</a>
             </div>
             <p class="stage-hint">Управление: ← → / A D · Мышь · 1–4 / Q E R / Space · Esc</p>
           </div>
@@ -158,7 +172,7 @@
           </div>
           <div class="crossplay-actions">
             <button type="button" class="btn btn-primary" id="btnLaunchRooms">Онлайн-комнаты</button>
-            <a href="./schreba-game-debug.apk?v=1.0-r10" download="schreba-game-v1.0.apk" class="btn" id="btnBannerApk">Скачать APK (Android)</a>
+            <a href="./schreba-game-debug.apk?v=1.0-r11" download="schreba-game-v1.0.apk" class="btn" id="btnBannerApk">Скачать APK (Android)</a>
             <button type="button" class="btn" id="btnHeroAuth">Войти / Регистрация</button>
           </div>
         </div>
@@ -255,6 +269,29 @@
             </div>
           </article>
         </div>
+
+        <!-- New Year Event & Trailer Spotlight -->
+        <article class="event-spotlight" id="ny-event">
+          <div class="event-spotlight-media">
+            <img id="imgBannerNewYear" class="event-banner-img" alt="Новогодний ивент «Поймай игрушки» и реалистичная ёлка" />
+            <span class="event-badge">🎄 НОВОГОДНИЙ ИВЕНТ · v1.0</span>
+          </div>
+          <div class="event-spotlight-body">
+            <div class="mode-kicker event-kicker">Праздничное событие • До 50 игрушек на ёлке</div>
+            <h3 class="event-title">Поймай игрушки и наряди реалистичную ёлку</h3>
+            <p class="mode-desc">Лови скоростные новогодние подарки, открывай анимированные коробки, собирай 20 3D-игрушек 5 редкостей в «Индексе подарков» и вешай их прямо на большую ёлку или продавай за монеты.</p>
+            <ul class="mode-points">
+              <li>5 редкостей игрушек: Обычный, Нормальный, Редкий, Эпический и Легендарный</li>
+              <li>Свободное размещение на ёлке перетаскиванием + падающий снег в главном меню</li>
+              <li>Живой геймплейный трейлер v1.0 (1:30, спокойная музыка, 720p MP4)</li>
+            </ul>
+            <div class="event-actions">
+              <button type="button" class="btn btn-primary" id="btnLaunchNewYear">🎄 В ивент</button>
+              <a href="./trailer-v1.html?v=1.0-r11" class="btn btn-event-ghost" id="btnWatchTrailer">🎬 Трейлер 1:30</a>
+              <a href="./schreba-game-v1.0-trailer.mp4" download="schreba-game-v1.0-trailer.mp4" class="btn btn-event-ghost" id="btnDownloadTrailer">⬇ Скачать MP4</a>
+            </div>
+          </div>
+        </article>
       </div>
     </section>
 
@@ -436,6 +473,6 @@
     </div>
   </div>
 
-  <script src="./app.js?v=1.0-r10"></script>
+  <script src="./app.js?v=1.0-r11"></script>
 </body>
 </html>

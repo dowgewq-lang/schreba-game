@@ -102,6 +102,8 @@
   const imgBannerBoss = document.getElementById('imgBannerBoss');
   const imgBannerCappuccino = document.getElementById('imgBannerCappuccino');
   const imgBannerRanked = document.getElementById('imgBannerRanked');
+  const imgBannerNewYear = document.getElementById('imgBannerNewYear');
+  const btnLaunchNewYear = document.getElementById('btnLaunchNewYear');
   const skinsGrid = document.getElementById('skinsGrid');
   const ranksList = document.getElementById('ranksList');
   const skillsList = document.getElementById('skillsList');
@@ -153,6 +155,7 @@
       const card = document.createElement('article');
       card.className = 'skin-card';
       card.dataset.skinId = skin.id;
+      card.dataset.rarity = skin.rarity;
 
       const thumb = document.createElement('div');
       thumb.className = 'skin-thumb';
@@ -289,6 +292,9 @@
     }
     if (imgs.bannerRanked && imgBannerRanked.getAttribute('src') !== imgs.bannerRanked) {
       imgBannerRanked.src = imgs.bannerRanked;
+    }
+    if (imgs.ny && imgs.ny.banner && imgBannerNewYear && imgBannerNewYear.getAttribute('src') !== imgs.ny.banner) {
+      imgBannerNewYear.src = imgs.ny.banner;
     }
     if (imgs.hero && !brandMark.querySelector('img')) {
       const brandImg = document.createElement('img');
@@ -527,6 +533,7 @@
     });
   }
   if (btnLaunchBoss) btnLaunchBoss.addEventListener('click', scrollToStageAndFocus);
+  if (btnLaunchNewYear) btnLaunchNewYear.addEventListener('click', scrollToStageAndFocus);
   btnLaunchCappuccino.addEventListener('click', scrollToStageAndFocus);
   btnLaunchDuel.addEventListener('click', scrollToStageAndFocus);
 
@@ -535,7 +542,7 @@
     const el = document.getElementById(id);
     if (el) {
       el.addEventListener('click', () => {
-        gameFrame.src = './game/schreba-game.html?v=1.0-r10#rooms';
+        gameFrame.src = './game/schreba-game.html?v=1.0-r11#rooms';
         scrollToStageAndFocus();
       });
     }
@@ -585,7 +592,7 @@
       if (user) {
         navAuthBtn.innerHTML = '<span class="nav-user-dot"></span>' + user.nick + badgeHtml;
       } else {
-        navAuthBtn.textContent = 'Вход / Регистрация';
+        navAuthBtn.textContent = window.innerWidth <= 520 ? 'Вход' : 'Вход / Регистрация';
       }
     }
     if (btnHeroAuth) {
