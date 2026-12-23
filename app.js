@@ -528,7 +528,7 @@
 
   if (btnLaunchOpenWorld) {
     btnLaunchOpenWorld.addEventListener('click', () => {
-      gameFrame.src = './game/open-world.html';
+      gameFrame.src = './game/open-world.html?v=1.0-r13';
       scrollToStageAndFocus();
     });
   }
@@ -542,7 +542,7 @@
     const el = document.getElementById(id);
     if (el) {
       el.addEventListener('click', () => {
-        gameFrame.src = './game/schreba-game.html?v=1.0-r12#rooms';
+        gameFrame.src = './game/schreba-game.html?v=1.0-r13#rooms';
         scrollToStageAndFocus();
       });
     }

@@ -1365,7 +1365,8 @@
         clanTag: '',
         premium: false,
         adminSkin: false,
-        ranked: { mmr: 0, maxRank: 0, claimed: {}, wins: 0, losses: 0, fx: { diamond: false, galaxy: false, fire: false }, title: false }
+        ranked: { mmr: 0, maxRank: 0, claimed: {}, wins: 0, losses: 0, placements: 0, placementWins: 0, season: 1, seasonClaimed: false, history: [], fx: { diamond: false, galaxy: false, fire: false }, title: false },
+        seasonPass: { season: 1, xp: 0, claimedFree: {}, claimedPrem: {} }
       };
 
       function triggerHaptic(pattern) {
@@ -1587,6 +1588,7 @@
             best: coffeeGame.bestScore,
             progress: progress,
             profile: profile,
+            seasonPass: profile.seasonPass,
             newYearEvent: {
               tree: newYearEvent.tree.slice(0, NY_MAX_TREE),
               bag: newYearEvent.bag.slice(0, 200),
@@ -1655,6 +1657,19 @@
             }
           }
           if (d.profile) loadProfileData(d.profile);
+          const spRaw = d.seasonPass || (d.profile && d.profile.seasonPass);
+          if (spRaw && typeof spRaw === 'object') {
+            if (!profile.seasonPass) profile.seasonPass = { season: 1, xp: 0, claimedFree: {}, claimedPrem: {} };
+            const topXp = d.seasonPass && isFinite(Number(d.seasonPass.xp)) ? Math.floor(Number(d.seasonPass.xp)) : 0;
+            const profXp = d.profile && d.profile.seasonPass && isFinite(Number(d.profile.seasonPass.xp)) ? Math.floor(Number(d.profile.seasonPass.xp)) : 0;
+            profile.seasonPass.xp = Math.max(profile.seasonPass.xp || 0, topXp, profXp);
+            if (spRaw.claimedFree && typeof spRaw.claimedFree === 'object') {
+              profile.seasonPass.claimedFree = Object.assign({}, profile.seasonPass.claimedFree, spRaw.claimedFree);
+            }
+            if (spRaw.claimedPrem && typeof spRaw.claimedPrem === 'object') {
+              profile.seasonPass.claimedPrem = Object.assign({}, profile.seasonPass.claimedPrem, spRaw.claimedPrem);
+            }
+          }
           if (d.newYearEvent && typeof d.newYearEvent === 'object') {
             const ny = d.newYearEvent;
             newYearEvent.tree = normalizeTreeArray(ny.tree);
@@ -3054,11 +3069,14 @@
         ctx.fillText(coinText, coinX + 14, statY + 0.5);
         ctx.restore();
 
-        // Компактные кнопки «🏆 Сообщество» и «📅 Награды» слева под логотипом (#8, #9, #12, #15)
+        // Компактные кнопки «🏆 Сообщество», «📅 Награды» и «⭐ Пасс» слева под логотипом
         const sBtn = { x: 24 + safeL, y: 64, w: 118, h: 30 };
         const cBtn = { x: 148 + safeL, y: 64, w: 102, h: 30 };
+        const spBtn = { x: sceneW - 24 - safeR - 118, y: 64, w: 118, h: 30 };
         drawPill(sBtn, '🏆 Топ · Клан', hoveredId === 'openSocial', pressedId === 'openSocial', false);
         drawPill(cBtn, '📅 Награды', hoveredId === 'openCalendar', pressedId === 'openCalendar', false);
+        const spProg = getSeasonPassProgress();
+        drawPill(spBtn, '⭐ Пасс Ур.' + spProg.level, hoveredId === 'openSeasonPass', pressedId === 'openSeasonPass', false);
         if (canClaimCalendarToday()) {
           ctx.save();
           const p = 0.65 + 0.35 * Math.sin(t * 5.5);
@@ -3066,6 +3084,16 @@
           ctx.globalAlpha = p;
           ctx.beginPath();
           ctx.arc(cBtn.x + cBtn.w - 7, cBtn.y + 7, 4.4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+        if (claimableSeasonPassCount() > 0) {
+          ctx.save();
+          const p = 0.65 + 0.35 * Math.sin(t * 5.5 + 1.2);
+          ctx.fillStyle = '#fde047';
+          ctx.globalAlpha = p;
+          ctx.beginPath();
+          ctx.arc(spBtn.x + spBtn.w - 7, spBtn.y + 7, 4.4, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         }
@@ -3676,6 +3704,7 @@
               trackQuestProgress(true);
               checkAchievements();
               if (coffeeGame.ranked) finishRankedMatch(false);
+              else if (coffeeGame.variant !== 'training') addSeasonXp(Math.min(130, 18 + Math.floor(coffeeGame.score * 1.4)));
               saveProgress();
               break;
             }
@@ -5035,20 +5064,169 @@
         if (b) b.addEventListener('click', () => { if (claimCalendarToday()) openCalendarModal(); });
       }
 
+      // =========================================================================
+      // БОЕВОЙ ПРОПУСК СЕЗОНА — 50 УРОВНЕЙ (Общий опыт со всех режимов + 3D NYC!)
+      // =========================================================================
+      const SEASON_PASS_MAX_LVL = 50;
+      const SEASON_PASS_NAME = 'Сезон 1: «Тень над Гудзоном»';
+      function seasonXpForLevel(lvl) {
+        return 140 + Math.floor((lvl - 1) * 18); // плавный рост XP на уровень
+      }
+      function getSeasonPassProgress() {
+        if (!profile.seasonPass) profile.seasonPass = { season: 1, xp: 0, claimedFree: {}, claimedPrem: {} };
+        let rem = Math.max(0, Math.floor(profile.seasonPass.xp || 0));
+        let level = 1;
+        while (level < SEASON_PASS_MAX_LVL) {
+          const need = seasonXpForLevel(level);
+          if (rem >= need) {
+            rem -= need;
+            level++;
+          } else {
+            break;
+          }
+        }
+        const nextNeed = level < SEASON_PASS_MAX_LVL ? seasonXpForLevel(level) : seasonXpForLevel(SEASON_PASS_MAX_LVL);
+        return { level, xpIntoLevel: rem, nextNeed, totalXp: Math.floor(profile.seasonPass.xp || 0), max: level >= SEASON_PASS_MAX_LVL };
+      }
+      function seasonPassRewardDef(lvl, track) {
+        const isPrem = track === 'prem';
+        if (lvl === 50) {
+          return isPrem
+            ? { icon: '👑', label: 'МИФИЧЕСКАЯ РАМКА + 5 000', desc: 'Мифическая рамка «Страж Гудзона» + титул «Мифический S1» + 5 000 монет', coins: 5000, frame: 'sp_mythic_50', title: 'Мифический S1', mythic: true }
+            : { icon: '🏆', label: '2 500 монет + Титул', desc: '2 500 монет + Титул «Герой пяти боро» + 3 золотых подарка', coins: 2500, goldBoxes: 3, title: 'Герой пяти боро', mythic: true };
+        }
+        if (lvl === 25) {
+          return isPrem
+            ? { icon: '🖼️', label: 'Неон-рамка + 1 500', desc: 'Эксклюзивная рамка «Неон Мидтауна» + 1 500 монет', coins: 1500, frame: 'sp_neon_25', mythic: false }
+            : { icon: '🎁', label: '2 золотых подарка', desc: '2 золотых новогодних подарка + 600 монет', coins: 600, goldBoxes: 2 };
+        }
+        if (lvl === 10) {
+          return isPrem
+            ? { icon: '🎖️', label: 'Титул + 900 монет', desc: 'Титул «Ночной геодезист» + 900 монет', coins: 900, title: 'Ночной геодезист' }
+            : { icon: '🎁', label: 'Подарок + 350 мон.', desc: '1 подарок для ёлки + 350 монет', coins: 350, boxes: 1 };
+        }
+        if (lvl % 5 === 0) {
+          return isPrem
+            ? { icon: '🌟', label: 'Зол.подарок + ' + (lvl * 28), desc: '1 золотой подарок + ' + (lvl * 28) + ' монет', coins: lvl * 28, goldBoxes: 1 }
+            : { icon: '🎁', label: 'Подарок + ' + (lvl * 14), desc: '1 подарок + ' + (lvl * 14) + ' монет', coins: lvl * 14, boxes: 1 };
+        }
+        const c = isPrem ? (160 + lvl * 18) : (75 + lvl * 8);
+        return { icon: isPrem ? '💎' : '🪙', label: c + ' монет', desc: c + ' монет в кассу', coins: c };
+      }
+      function addSeasonXp(amount, label) {
+        const gain = Math.max(0, Math.floor(Number(amount) || 0));
+        if (!gain) return;
+        const before = getSeasonPassProgress().level;
+        profile.seasonPass.xp = (profile.seasonPass.xp || 0) + gain;
+        const after = getSeasonPassProgress().level;
+        saveProgress();
+        if (after > before) {
+          showToast('⭐ Боевой пропуск: Уровень ' + after + '! Забери награду в меню Пасса');
+        } else if (label) {
+          showToast('⭐ +' + gain + ' XP пропуска (' + label + ')');
+        }
+      }
+      function claimableSeasonPassCount() {
+        const prog = getSeasonPassProgress();
+        const sp = profile.seasonPass;
+        let cnt = 0;
+        for (let lvl = 1; lvl <= prog.level; lvl++) {
+          if (!sp.claimedFree[lvl]) cnt++;
+          if (profile.premium && !sp.claimedPrem[lvl]) cnt++;
+        }
+        return cnt;
+      }
+      function claimSeasonPassReward(lvl, track) {
+        const prog = getSeasonPassProgress();
+        if (lvl > prog.level) { showToast('Сначала достигни ' + lvl + ' уровня пропуска!'); return false; }
+        if (track === 'prem' && !profile.premium) { showToast('Нужен Премиум для этой дорожки!'); return false; }
+        const map = track === 'prem' ? profile.seasonPass.claimedPrem : profile.seasonPass.claimedFree;
+        if (map[lvl]) return false;
+        const def = seasonPassRewardDef(lvl, track);
+        map[lvl] = true;
+        if (def.coins) playerCoins += def.coins;
+        if (def.boxes) newYearEvent.boxes = (newYearEvent.boxes || 0) + def.boxes;
+        if (def.goldBoxes) newYearEvent.goldBoxes = (newYearEvent.goldBoxes || 0) + def.goldBoxes;
+        if (def.frame) profile.ownedFrames[def.frame] = true;
+        if (def.title && !profile.title) profile.title = def.title;
+        saveProgress();
+        playSfx('win');
+        showToast('⭐ Получено (Ур.' + lvl + '): ' + def.label);
+        return true;
+      }
+      function claimAllSeasonPassRewards() {
+        const prog = getSeasonPassProgress();
+        let n = 0;
+        for (let lvl = 1; lvl <= prog.level; lvl++) {
+          if (!profile.seasonPass.claimedFree[lvl] && claimSeasonPassReward(lvl, 'free')) n++;
+          if (profile.premium && !profile.seasonPass.claimedPrem[lvl] && claimSeasonPassReward(lvl, 'prem')) n++;
+        }
+        if (n > 0) showToast('⭐ Забрано наград Боевого пропуска: ' + n);
+        return n;
+      }
+      function openSeasonPassModal() {
+        const prog = getSeasonPassProgress();
+        const sp = profile.seasonPass;
+        const pct = prog.max ? 100 : Math.min(100, Math.round((prog.xpIntoLevel / prog.nextNeed) * 100));
+        const claimable = claimableSeasonPassCount();
+        let html = '<div style="padding:12px 14px;border-radius:14px;background:linear-gradient(135deg,rgba(124,58,237,0.28),rgba(234,179,8,0.16));border:1px solid rgba(250,204,21,0.45);margin-bottom:12px">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">' +
+            '<div><div style="font-size:11px;font-weight:900;color:#fde047;letter-spacing:0.06em;text-transform:uppercase">' + SEASON_PASS_NAME + '</div>' +
+            '<div style="font-size:18px;font-weight:900;color:#fff">Уровень ' + prog.level + ' / ' + SEASON_PASS_MAX_LVL + '</div></div>' +
+            (claimable > 0 ? '<button type="button" class="sg-btn sg-btn-primary" id="btnSpClaimAll" style="flex:0 0 auto;padding:7px 14px">Забрать всё (' + claimable + ')</button>' : '<span style="font-size:11.5px;color:#cbd5e1;font-weight:700">Общий XP со всех режимов и 3D NYC</span>') +
+          '</div>' +
+          '<div style="height:8px;border-radius:999px;background:rgba(255,255,255,0.14);overflow:hidden;margin-top:8px"><div style="height:100%;width:' + pct + '%;background:linear-gradient(90deg,#a855f7,#fde047)"></div></div>' +
+          '<div style="display:flex;justify-content:space-between;font-size:11px;color:#e9d5ff;margin-top:4px">' +
+            '<span>' + (prog.max ? 'МАКСИМАЛЬНЫЙ УРОВЕНЬ!' : prog.xpIntoLevel + ' / ' + prog.nextNeed + ' XP до Ур.' + (prog.level + 1)) + '</span>' +
+            '<span>Всего опыта: ' + prog.totalXp.toLocaleString('ru-RU') + ' XP</span>' +
+          '</div></div>';
+
+        html += '<div style="display:flex;flex-direction:column;gap:7px">';
+        for (let lvl = 1; lvl <= SEASON_PASS_MAX_LVL; lvl++) {
+          const unlocked = lvl <= prog.level;
+          const fDef = seasonPassRewardDef(lvl, 'free');
+          const pDef = seasonPassRewardDef(lvl, 'prem');
+          const fDone = !!sp.claimedFree[lvl];
+          const pDone = !!sp.claimedPrem[lvl];
+          const isMilestone = lvl === 10 || lvl === 25 || lvl === 50;
+          html += '<div style="display:grid;grid-template-columns:46px 1fr 1fr;gap:7px;align-items:stretch;padding:6px;border-radius:12px;background:' + (isMilestone ? 'rgba(250,204,21,0.12)' : 'rgba(255,255,255,0.04)') + ';border:1px solid ' + (unlocked ? 'rgba(168,85,247,0.55)' : 'rgba(255,255,255,0.1)') + ';opacity:' + (unlocked ? '1' : '0.68') + '">' +
+            '<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:9px;background:' + (unlocked ? 'rgba(168,85,247,0.32)' : 'rgba(255,255,255,0.05)') + ';font-weight:900;font-size:13px;color:' + (isMilestone ? '#fde047' : '#fff') + '"><span>Ур.' + lvl + '</span></div>' +
+            '<div style="padding:7px 9px;border-radius:9px;background:rgba(15,23,42,0.55);border:1px solid ' + (fDone ? 'rgba(74,222,128,0.45)' : 'rgba(255,255,255,0.12)') + ';display:flex;justify-content:space-between;align-items:center;gap:6px">' +
+              '<div><div style="font-size:9.5px;color:#94a3b8;font-weight:800">БЕСПЛАТНО</div><div style="font-size:12px;font-weight:800;color:#fff">' + fDef.icon + ' ' + escapeHtml(fDef.label) + '</div></div>' +
+              (fDone ? '<span style="font-size:11px;color:#4ade80;font-weight:900">✔</span>' : (unlocked ? '<button type="button" class="sg-btn sg-btn-primary" data-sp-claim="' + lvl + ':free" style="flex:0 0 auto;padding:4px 9px;font-size:11px">Взять</button>' : '<span style="font-size:11px;color:#64748b">🔒</span>')) +
+            '</div>' +
+            '<div style="padding:7px 9px;border-radius:9px;background:rgba(120,53,15,0.28);border:1px solid ' + (pDone ? 'rgba(74,222,128,0.5)' : 'rgba(250,204,21,0.4)') + ';display:flex;justify-content:space-between;align-items:center;gap:6px">' +
+              '<div><div style="font-size:9.5px;color:#fde047;font-weight:800">★ ПРЕМИУМ</div><div style="font-size:12px;font-weight:800;color:#fef3c7">' + pDef.icon + ' ' + escapeHtml(pDef.label) + '</div></div>' +
+              (pDone ? '<span style="font-size:11px;color:#4ade80;font-weight:900">✔</span>' : (unlocked && profile.premium ? '<button type="button" class="sg-btn sg-btn-primary" data-sp-claim="' + lvl + ':prem" style="flex:0 0 auto;padding:4px 9px;font-size:11px">Взять</button>' : '<span style="font-size:11px;color:#f59e0b">' + (profile.premium ? '🔒' : '★') + '</span>')) +
+            '</div>' +
+          '</div>';
+        }
+        html += '</div>';
+        openNewYearModal('⭐ Боевой пропуск (50 уровней)', html);
+        const allBtn = nyModalBody.querySelector('#btnSpClaimAll');
+        if (allBtn) allBtn.addEventListener('click', () => { claimAllSeasonPassRewards(); openSeasonPassModal(); });
+        nyModalBody.querySelectorAll('[data-sp-claim]').forEach((b) => {
+          b.addEventListener('click', () => {
+            const parts = b.getAttribute('data-sp-claim').split(':');
+            if (claimSeasonPassReward(parseInt(parts[0], 10), parts[1])) openSeasonPassModal();
+          });
+        });
+      }
+
       function drawModesScreen(t) {
         ensureNySprites();
         const L = getModesLayout();
         drawScreenHeader('modesBack', 'Режимы');
 
         // ---- ЛЕВАЯ ЧАСТЬ: ВСЕ РЕЖИМЫ НА ОДНОМ ЭКРАНЕ (без 2 вкладок!)
-        // Ряд 1: Schreba: open world + Поймай игрушки (с новым баннером пользователя!)
+        // Ряд 1: 3D Нью-Йорк: Тень над Гудзоном + Поймай игрушки
         drawCompactBannerCard(
           L.openWorld, openWorldBanner,
           hoveredId === 'modeOpenWorld' || hoveredId === 'modeOpenWorldPlay',
           pressedId === 'modeOpenWorldPlay',
           'modeOpenWorld', 'modeOpenWorldPlay',
-          'Schreba: open world', '3D открытый мир • 5 глав',
-          '#a855f7', 'Открыть 3D'
+          '3D Нью-Йорк', 'Тень над Гудзоном • 5 боро • 13 глав',
+          '#38bdf8', 'В Нью-Йорк'
         );
         drawCompactBannerCard(
           L.nyMode, { img: nySprites.banner, ready: nySprites.bannerReady },
@@ -6702,6 +6880,35 @@
       function drawAvatarFrame(id, cx, cy, r, t) {
         ctx.save();
         const u = Math.max(0.6, r / 30);
+        if (id === 'sp_neon_25' || id === 'sp_mythic_50') {
+          const mythic = id === 'sp_mythic_50';
+          const g = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+          if (mythic) {
+            g.addColorStop(0, '#fde047');
+            g.addColorStop(0.45, '#f97316');
+            g.addColorStop(0.8, '#ec4899');
+            g.addColorStop(1, '#38bdf8');
+          } else {
+            g.addColorStop(0, '#38bdf8');
+            g.addColorStop(0.5, '#a855f7');
+            g.addColorStop(1, '#f43f5e');
+          }
+          ctx.shadowColor = mythic ? '#f59e0b' : '#38bdf8';
+          ctx.shadowBlur = SB((mythic ? 14 : 10) * u);
+          ringPath(cx, cy, r + 2.4 * u, g, (mythic ? 3.8 : 2.8) * u);
+          ctx.shadowBlur = 0;
+          ringPath(cx, cy, r + 6.2 * u, mythic ? 'rgba(253, 224, 71, 0.7)' : 'rgba(56, 189, 248, 0.55)', 1.3 * u);
+          const count = mythic ? 10 : 6;
+          for (let k = 0; k < count; k++) {
+            const a = t * (mythic ? 1.1 : 0.7) + (k * Math.PI * 2) / count;
+            ctx.fillStyle = k % 2 === 0 ? '#ffffff' : (mythic ? '#fde047' : '#38bdf8');
+            ctx.beginPath();
+            ctx.arc(cx + Math.cos(a) * (r + 6.2 * u), cy + Math.sin(a) * (r + 6.2 * u), (mythic ? 2.1 : 1.5) * u, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+          return;
+        }
         if (id === 'calendar_gold') {
           const g = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
           g.addColorStop(0, '#fef08a');
@@ -8335,8 +8542,15 @@
 
       const RANK_FRAME = { id: 'rank', name: 'Грандмастер', price: 0 };
       const CALENDAR_FRAME = { id: 'calendar_gold', name: 'Корона Ветерана (30 дней)', price: 0 };
+      const SP_NEON_FRAME = { id: 'sp_neon_25', name: 'Неон Мидтауна (Пасс 25)', price: 0 };
+      const SP_MYTHIC_FRAME = { id: 'sp_mythic_50', name: 'Страж Гудзона (Пасс 50)', price: 0 };
       function allFrames() {
-        return profile.ownedFrames.rank ? FRAMES.concat([RANK_FRAME]) : FRAMES;
+        let list = FRAMES.slice();
+        if (profile.ownedFrames.rank) list.push(RANK_FRAME);
+        if (profile.ownedFrames.calendar_gold) list.push(CALENDAR_FRAME);
+        if (profile.ownedFrames.sp_neon_25) list.push(SP_NEON_FRAME);
+        if (profile.ownedFrames.sp_mythic_50) list.push(SP_MYTHIC_FRAME);
+        return list;
       }
 
       const rankImgs = {};
@@ -8362,6 +8576,142 @@
           if (mmr >= RANKS[i].min) return i;
         }
         return 0;
+      }
+
+      // =========================================================================
+      // РАНГОВЫЕ СЕЗОНЫ: Дивизионы (III → II → I), 5 Отборочных, История матчей,
+      // Сезонный сброс и Сезонные награды (#9)
+      // =========================================================================
+      const RANKED_SEASON_NUM = 1;
+      const RANKED_SEASON_TITLE = 'Сезон 1 • Тень над Гудзоном';
+      const RANKED_PLACEMENTS_TOTAL = 5;
+
+      function getDivisionInfo(mmr) {
+        const idx = rankIndexForMMR(mmr);
+        const rk = RANKS[idx];
+        if (rk.max === Infinity) {
+          return { idx, rk, div: '', fullName: rk.name, progress: 1 };
+        }
+        const span = Math.max(1, rk.max - rk.min + 1);
+        const rel = Math.max(0, Math.min(span - 1, mmr - rk.min));
+        const third = span / 3;
+        const divIdx = Math.min(2, Math.floor(rel / third)); // 0=III, 1=II, 2=I
+        const divs = ['III', 'II', 'I'];
+        const div = divs[divIdx];
+        return { idx, rk, div, fullName: rk.name + ' ' + div, progress: rel / span };
+      }
+
+      function getRankedSeasonDaysLeft() {
+        // 30-day rolling ranked season cycle
+        const cycleDays = 30;
+        const dayIndex = Math.floor(Date.now() / 86400000) % cycleDays;
+        return Math.max(1, cycleDays - dayIndex);
+      }
+
+      function recordRankedHistory(entry) {
+        const R = profile.ranked;
+        if (!Array.isArray(R.history)) R.history = [];
+        R.history.unshift({
+          mode: entry.mode || 'Дуэль 1v1',
+          opp: entry.opp || 'Соперник',
+          win: entry.win,
+          delta: entry.delta || 0,
+          mmrAfter: R.mmr,
+          divName: getDivisionInfo(R.mmr).fullName,
+          ts: Date.now()
+        });
+        if (R.history.length > 25) R.history.length = 25;
+      }
+
+      function processPlacementBonus(R, win) {
+        if (typeof R.placements !== 'number') R.placements = 0;
+        if (typeof R.placementWins !== 'number') R.placementWins = 0;
+        if (R.placements >= RANKED_PLACEMENTS_TOTAL) return 0;
+        R.placements += 1;
+        if (win === true) R.placementWins += 1;
+        if (R.placements === RANKED_PLACEMENTS_TOTAL) {
+          const bonus = R.placementWins * 70 + 80;
+          R.mmr = Math.max(0, R.mmr + bonus);
+          const d = getDivisionInfo(R.mmr);
+          showToast('🏆 Отбор 5/5 завершён! Калибровка: +' + bonus + ' MMR (' + d.fullName + ')');
+          return bonus;
+        }
+        showToast('📋 Отборочный матч ' + R.placements + '/' + RANKED_PLACEMENTS_TOTAL + ' сыгран!');
+        return 0;
+      }
+
+      function claimRankedSeasonChest() {
+        const R = profile.ranked;
+        if (R.seasonClaimed) { showToast('Сезонный сундук уже получен в этом сезоне!'); return false; }
+        if ((R.placements || 0) < RANKED_PLACEMENTS_TOTAL && (R.wins + R.losses) < 5) {
+          showToast('Сыграй 5 отборочных матчей, чтобы открыть сезонный сундук!');
+          return false;
+        }
+        const bestIdx = Math.max(rankIndexForMMR(R.mmr), R.maxRank || 0);
+        const coins = 600 + bestIdx * 450;
+        const boxes = 1 + Math.floor(bestIdx / 3);
+        R.seasonClaimed = true;
+        playerCoins += coins;
+        newYearEvent.goldBoxes = (newYearEvent.goldBoxes || 0) + boxes;
+        addSeasonXp(300, 'Сезонный сундук');
+        saveProgress();
+        playSfx('win');
+        showToast('🏆 Сезонный сундук: +' + coins + ' монет и +' + boxes + ' зол.подарка!');
+        return true;
+      }
+
+      function openRankedSeasonModal() {
+        const R = profile.ranked;
+        const div = getDivisionInfo(R.mmr);
+        const daysLeft = getRankedSeasonDaysLeft();
+        const pl = Math.min(RANKED_PLACEMENTS_TOTAL, R.placements || 0);
+        const bestIdx = Math.max(div.idx, R.maxRank || 0);
+        const chestCoins = 600 + bestIdx * 450;
+        const chestReady = !R.seasonClaimed && (pl >= RANKED_PLACEMENTS_TOTAL || (R.wins + R.losses) >= 5);
+        const hist = Array.isArray(R.history) ? R.history : [];
+
+        let html = '<div style="padding:12px 14px;border-radius:14px;background:linear-gradient(135deg,rgba(56,189,248,0.18),rgba(168,85,247,0.22));border:1px solid rgba(192,132,252,0.45);margin-bottom:12px">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">' +
+            '<div><div style="font-size:11px;font-weight:900;color:#67e8f9;text-transform:uppercase">' + RANKED_SEASON_TITLE + '</div>' +
+            '<div style="font-size:19px;font-weight:900;color:' + div.rk.color + '">' + escapeHtml(div.fullName) + ' • ' + R.mmr + ' MMR</div></div>' +
+            '<div style="text-align:right"><div style="font-size:11px;color:#cbd5e1">До сброса сезона</div><div style="font-size:15px;font-weight:900;color:#fde047">⏳ ' + daysLeft + ' дн.</div></div>' +
+          '</div>' +
+          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">' +
+            '<div style="padding:8px 10px;border-radius:10px;background:rgba(15,23,42,0.55);border:1px solid rgba(255,255,255,0.12)">' +
+              '<div style="font-size:10px;color:#94a3b8;font-weight:800">ОТБОРОЧНЫЕ МАТЧИ</div>' +
+              '<div style="font-size:14px;font-weight:900;color:' + (pl >= 5 ? '#4ade80' : '#fde047') + '">' + (pl >= 5 ? '✔ Калибровка пройдена (5/5)' : 'Сыграно ' + pl + ' / 5') + '</div>' +
+              '<div style="font-size:10.5px;color:#cbd5e1">Дивизионы: III → II → I в каждой лиге</div>' +
+            '</div>' +
+            '<div style="padding:8px 10px;border-radius:10px;background:rgba(15,23,42,0.55);border:1px solid rgba(250,204,21,0.35);display:flex;flex-direction:column;justify-content:space-between">' +
+              '<div><div style="font-size:10px;color:#fde047;font-weight:800">СЕЗОННЫЙ СУНДУК</div>' +
+              '<div style="font-size:12px;font-weight:800;color:#fff">+' + chestCoins.toLocaleString('ru-RU') + ' мон. • +' + (1 + Math.floor(bestIdx / 3)) + ' зол.под.</div></div>' +
+              (R.seasonClaimed ? '<span style="font-size:11px;color:#4ade80;font-weight:900">✅ Получен</span>' :
+                (chestReady ? '<button type="button" class="sg-btn sg-btn-primary" id="btnClaimSeasonChest" style="flex:0 0 auto;padding:5px 10px;font-size:11px;margin-top:4px">Забрать сундук</button>' :
+                  '<span style="font-size:10.5px;color:#94a3b8">Заверши 5 матчей</span>')) +
+            '</div>' +
+          '</div></div>';
+
+        html += '<div style="font-size:11.5px;font-weight:900;color:#c4b5fd;text-transform:uppercase;margin-bottom:7px">📜 История матчей (' + hist.length + ')</div>';
+        if (!hist.length) {
+          html += '<div style="padding:14px;text-align:center;color:#94a3b8;font-size:12.5px;background:rgba(255,255,255,0.04);border-radius:12px">Сыграй первый рейтинговый бой, чтобы заполнить историю и пройти отбор 5/5!</div>';
+        } else {
+          html += '<div style="display:flex;flex-direction:column;gap:6px">';
+          for (const h of hist) {
+            const col = h.win === true ? '#4ade80' : (h.win === false ? '#fb7185' : '#fde047');
+            const tag = h.win === true ? 'ПОБЕДА' : (h.win === false ? 'ПОРАЖЕНИЕ' : 'НИЧЬЯ');
+            const dtStr = new Date(h.ts || Date.now()).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+            html += '<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 11px;border-radius:10px;background:rgba(255,255,255,0.04);border:1px solid ' + (h.win === true ? 'rgba(74,222,128,0.35)' : 'rgba(251,113,133,0.3)') + '">' +
+              '<div><div style="font-size:12.5px;font-weight:900;color:' + col + '">' + tag + ' • <span style="color:#fff">' + escapeHtml(h.mode) + '</span></div>' +
+              '<div style="font-size:11px;color:#cbd5e1">vs ' + escapeHtml(h.opp) + ' • ' + escapeHtml(h.divName) + ' • ' + dtStr + '</div></div>' +
+              '<div style="text-align:right"><div style="font-size:14px;font-weight:900;color:' + col + '">' + (h.delta >= 0 ? '+' : '') + h.delta + ' MMR</div>' +
+              '<div style="font-size:10.5px;color:#94a3b8">' + h.mmrAfter + ' MMR</div></div>' +
+            '</div>';
+          }
+          html += '</div>';
+        }
+        openNewYearModal('🏆 Ранговый сезон и история матчей', html);
+        const cb = nyModalBody.querySelector('#btnClaimSeasonChest');
+        if (cb) cb.addEventListener('click', () => { if (claimRankedSeasonChest()) openRankedSeasonModal(); });
       }
 
       function rankedThreshold(rankIdx) {
@@ -8398,7 +8748,7 @@
       function drawRankBadge(cx, cy, t) {
         const R = profile.ranked;
         const rk = RANKS[rankIndexForMMR(R.mmr)];
-        const text = rk.name.toUpperCase() + ' • ' + R.mmr + ' MMR';
+        const text = getDivisionInfo(R.mmr).fullName.toUpperCase() + ' • ' + R.mmr + ' MMR';
         ctx.save();
         ctx.font = '800 13px "Montserrat", sans-serif';
         const tw = ctx.measureText(text).width;
@@ -8479,11 +8829,14 @@
         const before = R.mmr;
         const rankBefore = rankIndexForMMR(before);
         R.mmr = Math.max(0, before + delta); // MMR не опускается ниже 0
+        processPlacementBonus(R, win);
         const rankAfter = rankIndexForMMR(R.mmr);
         if (win) R.wins += 1; else R.losses += 1;
         const rankUp = rankAfter > rankBefore;
         if (rankAfter > R.maxRank) R.maxRank = rankAfter;
         coffeeGame.rankResult = { win, quit: !!quit, delta: R.mmr - before, before, after: R.mmr, rankBefore, rankAfter, rankUp, threshold: thr, score };
+        recordRankedHistory({ mode: 'Рейтинг Аркада', opp: 'Порог ' + thr + ' очк.', win, delta: R.mmr - before });
+        addSeasonXp(win ? 85 : 35);
         if (rankUp) {
           const nr = RANKS[rankAfter];
           showToast('Новый ранг: ' + nr.name + '! Награда ждёт в меню рейтинга');
@@ -8601,12 +8954,14 @@
         ctx.save();
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
+        const divInfo = getDivisionInfo(R.mmr);
+        const plCount = Math.min(RANKED_PLACEMENTS_TOTAL, R.placements || 0);
         ctx.fillStyle = T.cSoft;
         ctx.font = '800 11.5px "Inter", sans-serif';
-        ctx.fillText('РЕЙТИНГОВЫЙ БОЙ • PvP', tx, C.y + 18);
+        ctx.fillText(plCount < RANKED_PLACEMENTS_TOTAL ? ('РЕЙТИНГ • ОТБОР ' + plCount + '/5') : ('СЕЗОН 1 • PvP • ' + getRankedSeasonDaysLeft() + ' дн.'), tx, C.y + 18);
         ctx.fillStyle = rk.color;
-        ctx.font = '900 21px "Montserrat", sans-serif';
-        ctx.fillText(fitText(rk.name, C.w - 14 - 66 - 14), tx, C.y + 42);
+        ctx.font = '900 20px "Montserrat", sans-serif';
+        ctx.fillText(fitText(divInfo.fullName, C.w - 14 - 66 - 14), tx, C.y + 42);
         ctx.fillStyle = '#ffffff';
         ctx.font = '800 13px "Inter", sans-serif';
         ctx.fillText(R.mmr + ' MMR', tx, C.y + 64);
@@ -8704,16 +9059,20 @@
         ctx.restore();
 
         const cur = RANKS[rankIndexForMMR(R.mmr)];
+        const curDiv = getDivisionInfo(R.mmr);
+        const plN = Math.min(RANKED_PLACEMENTS_TOTAL, R.placements || 0);
+        const histBtn = { x: 142 + safeL, y: 18, w: 166, h: 34 };
+        drawPill(histBtn, '📜 История · Сезон', hoveredId === 'ranksSeasonBtn', pressedId === 'ranksSeasonBtn', false);
         ctx.save();
         ctx.textBaseline = 'middle';
         ctx.textAlign = 'left';
         ctx.fillStyle = cur.color;
         ctx.font = '800 13px "Montserrat", sans-serif';
-        ctx.fillText('ТЕКУЩИЙ РАНГ: ' + cur.name.toUpperCase() + ' • ' + R.mmr + ' MMR', L.panel.x + 18, L.panel.y + 12 + L.stripH / 2);
+        ctx.fillText(curDiv.fullName.toUpperCase() + ' • ' + R.mmr + ' MMR' + (plN < 5 ? ' • Отбор ' + plN + '/5' : ''), L.panel.x + 18, L.panel.y + 12 + L.stripH / 2);
         ctx.textAlign = 'right';
         ctx.fillStyle = T.cSoft;
         ctx.font = '700 12.5px "Inter", sans-serif';
-        ctx.fillText('Победы ' + R.wins + '  •  Поражения ' + R.losses, L.panel.x + L.panel.w - 18, L.panel.y + 12 + L.stripH / 2);
+        ctx.fillText('Сезон 1 (' + getRankedSeasonDaysLeft() + ' дн.) • В ' + R.wins + ' / П ' + R.losses, L.panel.x + L.panel.w - 18, L.panel.y + 12 + L.stripH / 2);
         ctx.restore();
 
         ranksScreen.maxScroll = Math.max(0, L.total - L.list.h);
@@ -8839,7 +9198,10 @@
         const L = getRanksLayout();
         const maxScroll = Math.max(0, L.total - L.list.h);
         const sc = Math.max(0, Math.min(maxScroll, ranksScreen.scroll));
-        const boxes = [{ id: 'ranksBack', x: 20 + safeL, y: 16, w: 112, h: 38, cursor: 'pointer' }];
+        const boxes = [
+          { id: 'ranksBack', x: 20 + safeL, y: 16, w: 112, h: 38, cursor: 'pointer' },
+          { id: 'ranksSeasonBtn', x: 142 + safeL, y: 18, w: 166, h: 34, cursor: 'pointer' }
+        ];
         for (const row of L.rows) {
           if (row.i === 0) continue;
           let y0 = L.list.y + row.btn.y - sc;
@@ -9191,6 +9553,7 @@
           pressedId = null;
           return true;
         }
+        if (id === 'ranksSeasonBtn') { openRankedSeasonModal(); return true; }
         if (id.indexOf('rankClaim_') === 0) { claimRankReward(parseInt(id.slice(10), 10)); return true; }
         if (id === 'hero2d' && heroSprite.ready) {
           if (adminTap.n === 0 || Date.now() - adminTap.last > 2000) showToast('Жреба на Galaxy Toilet — готов к полёту!');
@@ -9219,6 +9582,10 @@
         }
         if (isFinite(Number(d.wins)) && d.wins >= 0) R.wins = Math.floor(d.wins);
         if (isFinite(Number(d.losses)) && d.losses >= 0) R.losses = Math.floor(d.losses);
+        if (isFinite(Number(d.placements)) && d.placements >= 0) R.placements = Math.min(RANKED_PLACEMENTS_TOTAL, Math.floor(d.placements));
+        if (isFinite(Number(d.placementWins)) && d.placementWins >= 0) R.placementWins = Math.min(RANKED_PLACEMENTS_TOTAL, Math.floor(d.placementWins));
+        if (typeof d.seasonClaimed === 'boolean') R.seasonClaimed = d.seasonClaimed;
+        if (Array.isArray(d.history)) R.history = d.history.slice(0, 25);
         if (d.fx && typeof d.fx === 'object') {
           R.fx.diamond = d.fx.diamond === true;
           R.fx.galaxy = d.fx.galaxy === true;
@@ -9357,6 +9724,7 @@
         const before = R.mmr;
         const rankBefore = rankIndexForMMR(before);
         R.mmr = Math.max(0, before + delta);
+        processPlacementBonus(R, win);
         const rankAfter = rankIndexForMMR(R.mmr);
         if (win === true) R.wins += 1;
         else if (win === false) R.losses += 1;
@@ -9365,6 +9733,8 @@
         if (rankUp) showToast('Новый ранг: ' + RANKS[rankAfter].name + '! Награда ждёт в меню рейтинга');
         const coins = win === true ? 150 : win === false ? 40 : 60;
         playerCoins += coins;
+        recordRankedHistory({ mode: 'Дуэль 1v1', opp: (duel.opp && duel.opp.name) ? duel.opp.name : 'Игрок', win, delta: R.mmr - before });
+        addSeasonXp(win === true ? 95 : 40);
         saveProgress();
         return { win, delta: R.mmr - before, before, after: R.mmr, rankBefore, rankAfter, rankUp, coins };
       }
@@ -10039,14 +10409,14 @@
 
       function getOpenWorldChapterLabel() {
         try {
-          const raw = localStorage.getItem('schreba_openworld_v1');
+          const raw = localStorage.getItem('schreba_nyc_save_v1');
           if (raw) {
             const d = JSON.parse(raw);
-            if (d && d.bossDefeated) return 'Сюжет пройден • Свободный 3D-режим';
-            if (d && typeof d.chapter === 'number') return 'Глава ' + d.chapter + ' из 5 • 5 биомов • Новые 3D-герои';
+            if (d && d.completed) return 'Кампания пройдена • Свободный 3D Нью-Йорк';
+            if (d && typeof d.chapterId === 'number') return 'Глава ' + d.chapterId + ' из 13 • 5 боро и 7 мостов';
           }
         } catch (_) {}
-        return '5 глав сюжета • 5 3D-биомов • Новые 3D-герои';
+        return '13 глав • 5 боро • 7 мостов • 6 героев';
       }
 
       function drawOpenWorldModeCard(C, t) {
@@ -10055,10 +10425,10 @@
         const isBtnPressed = pressedId === 'modeOpenWorldPlay';
 
         ctx.save();
-        ctx.shadowColor = hv ? 'rgba(226, 164, 71, 0.65)' : 'rgba(168, 85, 247, 0.35)';
+        ctx.shadowColor = hv ? 'rgba(56, 189, 248, 0.7)' : 'rgba(168, 85, 247, 0.35)';
         ctx.shadowBlur = SB(hv ? 28 : 18);
         roundRectPath(C.x, C.y, C.w, C.h, 18);
-        ctx.fillStyle = '#140724';
+        ctx.fillStyle = '#0e1526';
         ctx.fill();
         ctx.restore();
 
@@ -10076,25 +10446,25 @@
           ctx.drawImage(openWorldBanner.img, sx, sy, sw, sh, C.x, C.y, C.imgW, C.h);
         }
         const fade = ctx.createLinearGradient(C.x + C.imgW - 60, 0, C.x + C.imgW + 4, 0);
-        fade.addColorStop(0, 'rgba(20, 7, 36, 0)');
-        fade.addColorStop(1, 'rgba(20, 7, 36, 1)');
+        fade.addColorStop(0, 'rgba(14, 21, 38, 0)');
+        fade.addColorStop(1, 'rgba(14, 21, 38, 1)');
         ctx.fillStyle = fade;
         ctx.fillRect(C.x + C.imgW - 60, C.y, 64, C.h);
 
-        // Badge 3D OPEN WORLD
-        roundRectPath(C.x + 12, C.y + 12, 118, 24, 999);
-        ctx.fillStyle = 'rgba(226, 164, 71, 0.94)';
+        // Badge 3D NEW YORK
+        roundRectPath(C.x + 12, C.y + 12, 126, 24, 999);
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.94)';
         ctx.fill();
-        ctx.fillStyle = '#17110b';
+        ctx.fillStyle = '#082f49';
         ctx.font = '900 10.5px "Inter", sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('3D • OPEN WORLD', C.x + 12 + 59, C.y + 24.5);
+        ctx.fillText('3D • NEW YORK', C.x + 12 + 63, C.y + 24.5);
         ctx.restore();
 
         ctx.save();
         roundRectPath(C.x, C.y, C.w, C.h, 18);
-        ctx.strokeStyle = hv ? '#fde047' : 'rgba(226, 164, 71, 0.65)';
+        ctx.strokeStyle = hv ? '#38bdf8' : 'rgba(56, 189, 248, 0.55)';
         ctx.lineWidth = hv ? 2.2 : 1.5;
         ctx.stroke();
         ctx.restore();
@@ -10104,18 +10474,18 @@
         ctx.save();
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = '#fde047';
+        ctx.fillStyle = '#38bdf8';
         ctx.font = '800 11px "Inter", sans-serif';
-        ctx.fillText('НОВЫЙ 3D-РЕЖИМ С СЮЖЕТОМ', tx, C.y + 26);
+        ctx.fillText('ДЕТЕКТИВ-ТРИЛЛЕР • 3D ГОРОД', tx, C.y + 26);
 
         ctx.fillStyle = '#ffffff';
-        ctx.font = '900 20px "Montserrat", sans-serif';
-        ctx.fillText(fitText('Schreba: open world', tw), tx, C.y + 52);
+        ctx.font = '900 19px "Montserrat", sans-serif';
+        ctx.fillText(fitText('Нью-Йорк: Тень над Гудзоном', tw), tx, C.y + 52);
 
         ctx.fillStyle = T.P(0.86);
         ctx.font = '500 12px "Inter", sans-serif';
-        ctx.fillText(fitText('3D Жреба, Зворочив и 4 новых героя', tw), tx, C.y + 78);
-        ctx.fillText(fitText('в огромном открытом 3D-мире!', tw), tx, C.y + 96);
+        ctx.fillText(fitText('Все 5 боро, 7 мостов, 6 новых героев,', tw), tx, C.y + 78);
+        ctx.fillText(fitText('телефон, доска улик и 3 концовки!', tw), tx, C.y + 96);
 
         ctx.fillStyle = '#67e8f9';
         ctx.font = '700 11.5px "Inter", sans-serif';
@@ -10427,6 +10797,7 @@
           playSfx('lose');
         }
         playerCoins += reward;
+        addSeasonXp(won ? 145 : Math.max(25, Math.round(dealtRatio * 75)));
         trackQuestProgress(true);
         checkAchievements(true);
         saveProgress();
@@ -12370,7 +12741,8 @@
           { id: 'settings', x: sceneW - 208 - safeR, y: 18, w: 34, h: 34, cursor: 'pointer' },
           { id: 'achTrophy', x: sceneW - 282 - safeR, y: 20, w: 70, h: 32, cursor: 'pointer' },
           { id: 'openSocial', x: 24 + safeL, y: 64, w: 118, h: 30, cursor: 'pointer' },
-          { id: 'openCalendar', x: 148 + safeL, y: 64, w: 102, h: 30, cursor: 'pointer' }
+          { id: 'openCalendar', x: 148 + safeL, y: 64, w: 102, h: 30, cursor: 'pointer' },
+          { id: 'openSeasonPass', x: sceneW - 24 - safeR - 118, y: 64, w: 118, h: 30, cursor: 'pointer' }
         ];
 
         for (let i = 0; i < layout.navItems.length; i++) {
@@ -12521,6 +12893,8 @@
           openSocialHub('leaders');
         } else if (id === 'openCalendar') {
           openCalendarModal();
+        } else if (id === 'openSeasonPass') {
+          openSeasonPassModal();
         }
       }
 
