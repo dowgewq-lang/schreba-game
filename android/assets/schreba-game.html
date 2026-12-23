@@ -529,11 +529,70 @@
     }
   }, 1500);
 
+  function getToken() {
+    const session = safeReadJson(SESSION_KEY, null);
+    return (session && session.token) ? String(session.token) : '';
+  }
+
+  function pingPresence(roomCode, roomMode) {
+    const api = getApiBase();
+    const token = getToken();
+    if (!api || !token) return;
+    fetch(api + '/api/presence', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + token
+      },
+      body: JSON.stringify({ roomCode: roomCode || '', roomMode: roomMode || '' })
+    }).catch(() => {});
+  }
+
+  function exportBackupCode() {
+    try {
+      const payload = {
+        v: 1,
+        progress: readActiveProgress(),
+        openWorld: readActiveOpenWorld(),
+        ts: Date.now()
+      };
+      return 'SCHREBA1:' + btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function importBackupCode(code) {
+    try {
+      const raw = String(code || '').trim();
+      if (!raw.startsWith('SCHREBA1:')) return { ok: false, error: 'Неверный формат кода переноса' };
+      const parsed = JSON.parse(decodeURIComponent(escape(atob(raw.slice(9)))));
+      if (!parsed || typeof parsed !== 'object' || !parsed.progress) {
+        return { ok: false, error: 'Код повреждён или пуст' };
+      }
+      safeWriteJson(PROGRESS_KEY, parsed.progress);
+      if (parsed.openWorld) safeWriteJson(OPENWORLD_KEY, parsed.openWorld);
+      syncCurrentProgress();
+      return { ok: true };
+    } catch (_) {
+      return { ok: false, error: 'Не удалось расшифровать код переноса' };
+    }
+  }
+
+  setInterval(() => {
+    try { pingPresence('', ''); } catch (_) {}
+  }, 25000);
+
   global.SchrebaAuth = {
     register,
     login,
     logout,
     getCurrentUser,
+    getToken,
+    getApiBase,
+    pingPresence,
+    exportBackupCode,
+    importBackupCode,
     setLocalVerified,
     syncCurrentProgress,
     listLocalAccounts,
@@ -1107,7 +1166,15 @@
         <div class="sg-rooms-modes">
           <button type="button" class="sg-mode-opt active" id="roomModeDuel2d" data-room-mode="duel2d">
             <span>⚔️ 1 на 1 (2D)</span>
-            <small>Как с боссом · 60 FPS</small>
+            <small>Дуэль · 60 FPS</small>
+          </button>
+          <button type="button" class="sg-mode-opt" id="roomModeCoop2d" data-room-mode="coop2d">
+            <span>🤝 Кооп Босс 2D</span>
+            <small>2 игрока + рес</small>
+          </button>
+          <button type="button" class="sg-mode-opt" id="roomModeDuet2v2" data-room-mode="duet2v2">
+            <span>👥 Дуэт 2 на 2</span>
+            <small>Команды (до 4)</small>
           </button>
           <button type="button" class="sg-mode-opt" id="roomModePvp" data-room-mode="pvp">
             <span>PvP 3D (до 4)</span>
@@ -1121,6 +1188,16 @@
             <span>Свободный 3D</span>
             <small>Полёт до 4</small>
           </button>
+        </div>
+      </div>
+
+      <div class="sg-rooms-sec">
+        <div class="sg-rooms-label">⚡ Мутаторы комнаты (для хоста)</div>
+        <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:6px">
+          <button type="button" class="sg-mode-opt" data-mutator="lowGrav" style="min-height:36px;padding:6px"><span>🪶 Низкая гравитация</span></button>
+          <button type="button" class="sg-mode-opt" data-mutator="doubleSpeed" style="min-height:36px;padding:6px"><span>⚡ Скорость ×2</span></button>
+          <button type="button" class="sg-mode-opt" data-mutator="lasersOnly" style="min-height:36px;padding:6px"><span>🔫 Только лазеры</span></button>
+          <button type="button" class="sg-mode-opt" data-mutator="oneHp" style="min-height:36px;padding:6px"><span>💀 1 HP (Хардкор)</span></button>
         </div>
       </div>
 
@@ -1382,7 +1459,7 @@
       }
       applyTheme('amethyst');
 
-      const modes = ['Обычный режим', 'Жреба ловит капучино', 'Хардкор', 'На время', 'Тренировка'];
+      const modes = ['Обычный режим', 'Жреба ловит капучино', 'Хардкор', 'На время', 'Тренировка', 'Ежедневный'];
       let modeIndex = 0;
       let playerCoins = 1000;
       let hoveredId = null;
@@ -1418,8 +1495,53 @@
         rankResult: null,
         rankedThreshold: 0,
         variant: 'normal',
-        timeLeft: 0
+        timeLeft: 0,
+        boosters: [],
+        boosterTimer: 8,
+        activeBoosts: { magnet: 0, slow: 0, shield: 0, doubleCoins: 0 },
+        dailyDate: '',
+        dailyMod: null,
+        rng: Math.random
       };
+
+      function getDailyDateKey() {
+        const d = new Date(Date.now() + 3 * 3600 * 1000);
+        return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0');
+      }
+
+      function makeSeededRng(seedStr) {
+        let h = 2166136261 >>> 0;
+        for (let i = 0; i < seedStr.length; i++) {
+          h ^= seedStr.charCodeAt(i);
+          h = Math.imul(h, 16777619);
+        }
+        return function () {
+          h = (h + 0x6D2B79F5) | 0;
+          let t = Math.imul(h ^ (h >>> 15), 1 | h);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      const DAILY_MODS = [
+        { id: 'fast', name: 'Ускоренный поток', desc: 'Скорость +22%, монеты ×1.5', spdMul: 1.22, goldAdd: 0.04, boostFreq: 1.0, coinMul: 7 },
+        { id: 'gold', name: 'Золотой дождь', desc: 'Золотые чашки вдвое чаще', spdMul: 1.08, goldAdd: 0.14, boostFreq: 1.0, coinMul: 6 },
+        { id: 'boost', name: 'Парад бустеров', desc: 'Бустеры выпадают в 2 раза чаще', spdMul: 1.12, goldAdd: 0.05, boostFreq: 0.52, coinMul: 6 },
+        { id: 'precision', name: 'Точный расчёт', desc: '3 жизни, +30% к скорости', spdMul: 1.30, goldAdd: 0.08, boostFreq: 0.85, coinMul: 8, lives: 3 }
+      ];
+
+      function getTodayDailyMod() {
+        const key = getDailyDateKey();
+        const r = makeSeededRng('mod:' + key)();
+        return { key, mod: DAILY_MODS[Math.floor(r * DAILY_MODS.length)] };
+      }
+
+      const ARCADE_BOOSTERS = [
+        { id: 'magnet', label: 'Магнит ×2', icon: '🧲', color: '#38bdf8', dur: 7.5 },
+        { id: 'slow', label: 'Замедление', icon: '⏱️', color: '#a78bfa', dur: 6.5 },
+        { id: 'shield', label: 'Щит', icon: '🛡️', color: '#4ade80', dur: 11.0 },
+        { id: 'doubleCoins', label: 'Монеты ×2', icon: '💰', color: '#fde047', dur: 8.5 }
+      ];
       let gamePaused = false;
       const keysPressed = { left: false, right: false };
       const skinsScreen = { active: false, tab: 'skins', page: 0 };
@@ -1520,8 +1642,27 @@
         dragTreeIdx: -1,
         hoverX: 0,
         hoverY: 0,
-        indexFilter: 'all'
+        indexFilter: 'all',
+        decor: { topper: 'star', garland: 'warm', bg: 'winter' }
       };
+
+      const NY_TOPPERS = [
+        { id: 'star', name: '⭐ Золотая звезда' },
+        { id: 'snowflake', name: '❄️ Хрустальная снежинка' },
+        { id: 'crown', name: '👑 Корона Жребы' },
+        { id: 'diamond', name: '💎 Неоновый ромб' }
+      ];
+      const NY_GARLANDS = [
+        { id: 'warm', name: '🕯️ Тёплый свет' },
+        { id: 'rgb', name: '🌈 RGB-перелив' },
+        { id: 'neon', name: '💜 Неон фиолет' },
+        { id: 'off', name: '🚫 Без гирлянды' }
+      ];
+      const NY_TREE_BGS = [
+        { id: 'winter', name: '🌲 Зимний лес' },
+        { id: 'space', name: '🌌 Космос' },
+        { id: 'city', name: '🌃 Ночной город' }
+      ];
 
       // 50 аккуратных точек по форме реалистичной ели (nx in [-1..1], ny in [0..1])
       const NY_TREE_SLOTS = [];
@@ -1652,7 +1793,7 @@
         ctx.restore();
       }
       const questsScreen = { active: false };
-      const achScreen = { active: false };
+      const achScreen = { active: false, page: 0 };
 
       // =========================================================================
       // Профиль, скины, рамки, значки: данные и состояние
@@ -1798,11 +1939,24 @@
         ownedSkins: { original: true },
         ownedFrames: { standard: true, neon: true, visor: true, fire: true, ice: true, gold: true, galaxy: true, ghost: true },
         customSkins: [],
-        music: { on: true, volume: 0.5, sfx: true },
+        music: { on: true, volume: 0.5, sfx: true, sfxVolume: 0.8, track: 0 },
+        controls: { btnScale: 1.0, btnOpacity: 0.92, haptics: true },
+        equippedTitle: '',
+        calendar: { streak: 0, totalDays: 0, lastClaimDate: '', claimedDays: [] },
+        clanTag: '',
         premium: false,
         adminSkin: false,
         ranked: { mmr: 0, maxRank: 0, claimed: {}, wins: 0, losses: 0, fx: { diamond: false, galaxy: false, fire: false }, title: false }
       };
+
+      function triggerHaptic(pattern) {
+        if (!profile.controls || profile.controls.haptics === false) return;
+        try {
+          if (navigator && typeof navigator.vibrate === 'function') {
+            navigator.vibrate(pattern || 14);
+          }
+        } catch (_) {}
+      }
       let skinImgStore = {}; // id -> dataURL (пользовательские картинки, сжатые до 320px WebP)
       let avatarImg = null;
       let avatarDataUrl = null;
@@ -1938,30 +2092,61 @@
         cycle: '',
         totalGolden: 0,
         quests: {},
-        stats: { totalCaught: 0, totalGames: 0, bestCombo: 0, totalSaves: 0, bestSurvive: 0, hardcoreBest: 0, timedBest: 0 },
+        stats: { totalCaught: 0, totalGames: 0, bestCombo: 0, totalSaves: 0, bestSurvive: 0, hardcoreBest: 0, timedBest: 0, dailyBest: 0, dailyPlays: 0, boostersPicked: 0, onlineWins: 0, coopBossWins: 0, emotesSent: 0, friendsCount: 0, inClan: 0 },
         achievements: {}
       };
       const QUEST_REFRESH_HOURS = 6;
 
-      // 12 достижений режима «Жреба ловит капучино»
+      // 35 достижений по всем режимам с наградами (монеты + титулы под ником) (#19)
       const achievementDefs = [
-        { id: 'first', name: 'Первый глоток', desc: 'Поймай первую чашку капучино', target: 1, icon: 'cup', value: () => progress.stats.totalCaught },
-        { id: 'caught100', name: 'Эспрессо-старт', desc: 'Поймай 100 чашек капучино', target: 100, icon: 'cup', value: () => progress.stats.totalCaught },
-        { id: 'caught500', name: 'Кофейный барон', desc: 'Поймай 500 чашек капучино', target: 500, icon: 'trophy', value: () => progress.stats.totalCaught },
-        { id: 'score50', name: 'Рекордсмен', desc: 'Набери 50 очков за одну игру', target: 50, icon: 'trophy', value: () => coffeeGame.bestScore },
-        { id: 'score150', name: 'Мастер счёта', desc: 'Набери 150 очков за одну игру', target: 150, icon: 'trophy', value: () => coffeeGame.bestScore },
-        { id: 'combo10', name: 'Комбо-новичок', desc: 'Набей комбо x10', target: 10, icon: 'bolt', value: () => progress.stats.bestCombo },
-        { id: 'combo25', name: 'Комбо-гуру', desc: 'Набей комбо x25', target: 25, icon: 'bolt', value: () => progress.stats.bestCombo },
-        { id: 'golden25', name: 'Золотая жила', desc: 'Поймай 25 золотых чашек', target: 25, icon: 'star', value: () => progress.totalGolden },
-        { id: 'survive60', name: 'Бессмертный', desc: 'Продержись 60 секунд в одной игре', target: 60, icon: 'clock', value: () => Math.floor(progress.stats.bestSurvive) },
-        { id: 'saves5', name: 'Кружка выручает', desc: 'Спаси 5 чашек запасной кружкой', target: 5, icon: 'shield', value: () => progress.stats.totalSaves },
-        { id: 'games10', name: 'Завсегдатай', desc: 'Сыграй 10 игр', target: 10, icon: 'game', value: () => progress.stats.totalGames },
-        { id: 'maxskill', name: 'Прокачанный', desc: 'Прокачай любой навык до 5 уровня', target: 5, icon: 'arrow', value: () => Math.max.apply(null, Object.values(skillLevels)) },
-        { id: 'boss1', name: 'Гроза Зворочива', desc: 'Победи Босса Зворочива 1 раз', target: 1, icon: 'shield', value: () => bossStats.wins },
-        { id: 'bossFlawless', name: 'Крепкий орешек', desc: 'Победи босса с ≥80 HP', target: 1, icon: 'star', value: () => (bossStats.highHpWin ? 1 : 0) },
-        { id: 'duel3', name: 'Дуэлянт', desc: 'Выиграй 3 рейтинговые дуэли 1v1', target: 3, icon: 'bolt', value: () => profile.ranked.wins },
-        { id: 'rankGold', name: 'Золотой статус', desc: 'Достигни ранга «Золото» (1 000 MMR)', target: 1000, icon: 'trophy', value: () => profile.ranked.mmr }
+        { id: 'first', name: 'Первый глоток', desc: 'Поймай первую чашку капучино', target: 1, icon: 'cup', reward: 100, value: () => progress.stats.totalCaught },
+        { id: 'caught100', name: 'Эспрессо-старт', desc: 'Поймай 100 чашек капучино', target: 100, icon: 'cup', reward: 250, value: () => progress.stats.totalCaught },
+        { id: 'caught500', name: 'Кофейный барон', desc: 'Поймай 500 чашек капучино', target: 500, icon: 'trophy', reward: 500, title: 'Мастер кофе', value: () => progress.stats.totalCaught },
+        { id: 'caught1500', name: 'Император эспрессо', desc: 'Поймай 1 500 чашек капучино', target: 1500, icon: 'trophy', reward: 900, title: 'Бариста-легенда', value: () => progress.stats.totalCaught },
+        { id: 'score50', name: 'Рекордсмен', desc: 'Набери 50 очков за одну игру', target: 50, icon: 'trophy', reward: 200, value: () => coffeeGame.bestScore },
+        { id: 'score150', name: 'Мастер счёта', desc: 'Набери 150 очков за одну игру', target: 150, icon: 'trophy', reward: 450, value: () => coffeeGame.bestScore },
+        { id: 'score300', name: 'Абсолютный рекорд', desc: 'Набери 300 очков за одну игру', target: 300, icon: 'star', reward: 800, title: 'Рекордсмен', value: () => coffeeGame.bestScore },
+        { id: 'combo10', name: 'Комбо-новичок', desc: 'Набей комбо x10', target: 10, icon: 'bolt', reward: 150, value: () => progress.stats.bestCombo },
+        { id: 'combo25', name: 'Комбо-гуру', desc: 'Набей комбо x25', target: 25, icon: 'bolt', reward: 350, value: () => progress.stats.bestCombo },
+        { id: 'combo50', name: 'Машина комбо', desc: 'Набей комбо x50', target: 50, icon: 'bolt', reward: 700, title: 'Повелитель комбо', value: () => progress.stats.bestCombo },
+        { id: 'golden25', name: 'Золотая жила', desc: 'Поймай 25 золотых чашек', target: 25, icon: 'star', reward: 300, value: () => progress.totalGolden },
+        { id: 'golden100', name: 'Золотой дождь', desc: 'Поймай 100 золотых чашек', target: 100, icon: 'star', reward: 750, title: 'Золотой Жреба', value: () => progress.totalGolden },
+        { id: 'survive60', name: 'Бессмертный', desc: 'Продержись 60 секунд в одной игре', target: 60, icon: 'clock', reward: 250, value: () => Math.floor(progress.stats.bestSurvive) },
+        { id: 'survive150', name: 'Железные нервы', desc: 'Продержись 150 секунд за забег', target: 150, icon: 'clock', reward: 600, value: () => Math.floor(progress.stats.bestSurvive) },
+        { id: 'saves5', name: 'Кружка выручает', desc: 'Спаси 5 чашек щитом или кружкой', target: 5, icon: 'shield', reward: 200, value: () => progress.stats.totalSaves },
+        { id: 'games10', name: 'Завсегдатай', desc: 'Сыграй 10 игр', target: 10, icon: 'game', reward: 200, value: () => progress.stats.totalGames },
+        { id: 'games50', name: 'Фанатик Жребы', desc: 'Сыграй 50 игр', target: 50, icon: 'game', reward: 600, value: () => progress.stats.totalGames },
+        { id: 'hardcore50', name: 'Стальные крылья', desc: 'Набери 50 очков в Хардкоре', target: 50, icon: 'bolt', reward: 500, title: 'Хардкорщик', value: () => progress.stats.hardcoreBest || 0 },
+        { id: 'timed80', name: 'Спринтер', desc: 'Набери 80 очков в режиме «На время»', target: 80, icon: 'clock', reward: 400, value: () => progress.stats.timedBest || 0 },
+        { id: 'daily1', name: 'Челлендж дня', desc: 'Сыграй Ежедневный челлендж 1 раз', target: 1, icon: 'star', reward: 250, value: () => progress.stats.dailyPlays || 0 },
+        { id: 'daily100', name: 'Звезда дня', desc: 'Набери 100 очков в Челлендже дня', target: 100, icon: 'trophy', reward: 600, title: 'Звезда дня', value: () => progress.stats.dailyBest || 0 },
+        { id: 'boosters5', name: 'Энергетик', desc: 'Подбери 5 бустеров в аркаде', target: 5, icon: 'bolt', reward: 200, value: () => progress.stats.boostersPicked || 0 },
+        { id: 'boosters30', name: 'Повелитель бустеров', desc: 'Подбери 30 бустеров в аркаде', target: 30, icon: 'bolt', reward: 550, title: 'Турбо-пилот', value: () => progress.stats.boostersPicked || 0 },
+        { id: 'maxskill', name: 'Прокачанный', desc: 'Прокачай любой навык до 5 уровня', target: 5, icon: 'arrow', reward: 400, value: () => Math.max.apply(null, Object.values(skillLevels)) },
+        { id: 'boss1', name: 'Гроза Зворочива', desc: 'Победи Босса Зворочива 1 раз', target: 1, icon: 'shield', reward: 350, value: () => bossStats.wins },
+        { id: 'boss5', name: 'Охотник на боссов', desc: 'Победи Босса Зворочива 5 раз', target: 5, icon: 'shield', reward: 750, title: 'Охотник на боссов', value: () => bossStats.wins },
+        { id: 'bossFlawless', name: 'Крепкий орешек', desc: 'Победи босса с ≥80 HP', target: 1, icon: 'star', reward: 500, value: () => (bossStats.highHpWin ? 1 : 0) },
+        { id: 'duel3', name: 'Дуэлянт', desc: 'Выиграй 3 рейтинговые дуэли 1v1', target: 3, icon: 'bolt', reward: 400, value: () => profile.ranked.wins },
+        { id: 'rankGold', name: 'Золотой статус', desc: 'Достигни ранга «Золото» (1 000 MMR)', target: 1000, icon: 'trophy', reward: 500, value: () => profile.ranked.mmr },
+        { id: 'rankDiamond', name: 'Алмазный пилот', desc: 'Достигни ранга «Алмаз» (2 000 MMR)', target: 2000, icon: 'trophy', reward: 1000, title: 'Король арены', value: () => profile.ranked.mmr },
+        { id: 'onlineWin1', name: 'Онлайн-чемпион', desc: 'Выиграй онлайн-бой 2D 1v1 или 2v2', target: 1, icon: 'bolt', reward: 400, value: () => progress.stats.onlineWins || 0 },
+        { id: 'coopBoss1', name: 'Командный дух', desc: 'Победи Босса в 2D Коопе с другом', target: 1, icon: 'shield', reward: 600, title: 'Напарник', value: () => progress.stats.coopBossWins || 0 },
+        { id: 'nyTree10', name: 'Новогодний эльф', desc: 'Повесь 10 игрушек на новогоднюю ёлку', target: 10, icon: 'star', reward: 450, title: 'Новогодний эльф', value: () => newYearEvent.tree.length },
+        { id: 'skins5', name: 'Модник Galaxy', desc: 'Собери 5 скинов в коллекции', target: 5, icon: 'game', reward: 400, title: 'Коллекционер', value: () => Object.keys(profile.ownedSkins).length },
+        { id: 'cal7', name: 'Верный пилот', desc: 'Забери 7 наград в Календаре входов', target: 7, icon: 'clock', reward: 500, title: 'Постоянный игрок', value: () => (profile.calendar && profile.calendar.totalDays) || 0 }
       ];
+
+      function getUnlockedTitles() {
+        const list = [];
+        if (profile.ranked.title) list.push('Легенда');
+        for (const a of achievementDefs) {
+          if (a.title && progress.achievements[a.id] && !list.includes(a.title)) list.push(a.title);
+        }
+        if (profile.calendar && profile.calendar.totalDays >= 30 && !list.includes('Ветеран 30 дней')) {
+          list.push('Ветеран 30 дней');
+        }
+        return list;
+      }
       const questNotified = {};
       for (const def of questDefs) {
         progress.quests[def.id] = { progress: 0, claimed: false };
@@ -1990,7 +2175,8 @@
               goldBoxes: newYearEvent.goldBoxes,
               index: newYearEvent.index,
               bestToys: newYearEvent.bestToys,
-              boxesOpened: newYearEvent.boxesOpened
+              boxesOpened: newYearEvent.boxesOpened,
+              decor: newYearEvent.decor
             }
           }));
           if (window.SchrebaAuth && typeof window.SchrebaAuth.syncCurrentProgress === 'function') {
@@ -2064,6 +2250,11 @@
             }
             if (typeof ny.bestToys === 'number' && isFinite(ny.bestToys) && ny.bestToys >= 0) newYearEvent.bestToys = Math.floor(ny.bestToys);
             if (typeof ny.boxesOpened === 'number' && isFinite(ny.boxesOpened) && ny.boxesOpened >= 0) newYearEvent.boxesOpened = Math.floor(ny.boxesOpened);
+            if (ny.decor && typeof ny.decor === 'object') {
+              if (NY_TOPPERS.some((x) => x.id === ny.decor.topper)) newYearEvent.decor.topper = ny.decor.topper;
+              if (NY_GARLANDS.some((x) => x.id === ny.decor.garland)) newYearEvent.decor.garland = ny.decor.garland;
+              if (NY_TREE_BGS.some((x) => x.id === ny.decor.bg)) newYearEvent.decor.bg = ny.decor.bg;
+            }
           }
         } catch (_) {}
       }
@@ -2099,16 +2290,24 @@
 
       function checkAchievements(silent) {
         const fresh = [];
+        let bonusCoins = 0;
         for (const a of achievementDefs) {
           if (progress.achievements[a.id]) continue;
           if (a.value() >= a.target) {
             progress.achievements[a.id] = true;
             fresh.push(a);
+            if (!silent && a.reward) bonusCoins += a.reward;
           }
         }
         if (fresh.length) {
+          if (bonusCoins > 0) playerCoins += bonusCoins;
           saveProgress();
-          if (!silent) showToast('Достижение: «' + fresh.map((x) => x.name).join('», «') + '»!');
+          if (!silent) {
+            playSfx('upgrade');
+            triggerHaptic([16, 28, 18]);
+            const extra = bonusCoins > 0 ? (' (+' + bonusCoins + ' мон.)') : '';
+            showToast('🏆 Достижение: «' + fresh.map((x) => x.name).join('», «') + '»!' + extra);
+          }
         }
       }
 
@@ -3435,6 +3634,22 @@
         ctx.textBaseline = 'middle';
         ctx.fillText(coinText, coinX + 14, statY + 0.5);
         ctx.restore();
+
+        // Компактные кнопки «🏆 Сообщество» и «📅 Награды» слева под логотипом (#8, #9, #12, #15)
+        const sBtn = { x: 24 + safeL, y: 64, w: 118, h: 30 };
+        const cBtn = { x: 148 + safeL, y: 64, w: 102, h: 30 };
+        drawPill(sBtn, '🏆 Топ · Клан', hoveredId === 'openSocial', pressedId === 'openSocial', false);
+        drawPill(cBtn, '📅 Награды', hoveredId === 'openCalendar', pressedId === 'openCalendar', false);
+        if (canClaimCalendarToday()) {
+          ctx.save();
+          const p = 0.65 + 0.35 * Math.sin(t * 5.5);
+          ctx.fillStyle = '#4ade80';
+          ctx.globalAlpha = p;
+          ctx.beginPath();
+          ctx.arc(cBtn.x + cBtn.w - 7, cBtn.y + 7, 4.4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
       }
 
       function drawCrossIcon(cx, cy) {
@@ -3666,16 +3881,24 @@
         modesScreen.active = false;
         gamePaused = false;
         const v = variant || 'normal';
-        modeIndex = v === 'hardcore' ? 2 : v === 'timed' ? 3 : v === 'training' ? 4 : 1;
+        modeIndex = v === 'hardcore' ? 2 : v === 'timed' ? 3 : v === 'training' ? 4 : v === 'daily' ? 5 : 1;
 
+        const dailyInfo = v === 'daily' ? getTodayDailyMod() : null;
         coffeeGame.active = true;
         coffeeGame.gameOver = false;
         coffeeGame.variant = v;
+        coffeeGame.dailyDate = dailyInfo ? dailyInfo.key : '';
+        coffeeGame.dailyMod = dailyInfo ? dailyInfo.mod : null;
+        coffeeGame.rng = dailyInfo ? makeSeededRng('run:' + dailyInfo.key) : Math.random;
         coffeeGame.score = 0;
         coffeeGame.combo = 0;
-        coffeeGame.lives = v === 'hardcore' ? 1 : 5;
-        coffeeGame.maxLives = v === 'hardcore' ? 1 : 5;
-        coffeeGame.timeLeft = v === 'timed' ? 60 : 0;
+        const baseLives = v === 'hardcore' ? 1 : (dailyInfo && dailyInfo.mod.lives ? dailyInfo.mod.lives : 5);
+        coffeeGame.lives = baseLives;
+        coffeeGame.maxLives = baseLives;
+        coffeeGame.timeLeft = (v === 'timed' || v === 'daily') ? 60 : 0;
+        coffeeGame.boosters = [];
+        coffeeGame.boosterTimer = v === 'daily' ? 5.5 : 8.5;
+        coffeeGame.activeBoosts = { magnet: 0, slow: 0, shield: 0, doubleCoins: 0 };
         coffeeGame.playerX = sceneW * 0.5;
         coffeeGame.targetX = sceneW * 0.5;
         coffeeGame.playerTilt = 0;
@@ -3695,6 +3918,7 @@
         coffeeGame.rankedThreshold = rankedThreshold(rankIndexForMMR(profile.ranked.mmr));
         refreshQuests();
         if (v !== 'training') progress.stats.totalGames += 1;
+        if (v === 'daily') progress.stats.dailyPlays = (progress.stats.dailyPlays || 0) + 1;
         checkAchievements();
         hoveredId = null;
         pressedId = null;
@@ -3704,6 +3928,7 @@
           : v === 'newyear'
             ? '🎄 Поймай игрушки! Подарки летят очень быстро!'
           : v === 'hardcore' ? 'Хардкор: 1 жизнь, ускоренные чашки и монеты ×2!'
+          : v === 'daily' ? ('📅 Челлендж дня (' + coffeeGame.dailyDate + '): ' + coffeeGame.dailyMod.name + ' — ' + coffeeGame.dailyMod.desc)
           : v === 'timed' ? 'На время: 60 секунд на максимальный счёт!'
           : v === 'training' ? 'Тренировка: без потери жизней и без записи рекорда'
           : 'Лови капучино! Всего 5 жизней';
@@ -3729,11 +3954,12 @@
       }
 
       function spawnCappuccinoCup() {
+        const rnd = coffeeGame.rng || Math.random;
         const margin = 72;
         const spawnW = Math.max(200, sceneW - margin * 2);
         const difficulty = Math.min(3.4, 1 + coffeeGame.elapsed * 0.045 + coffeeGame.score * 0.008);
-        const goldenBonus = getGoldenBonus();
-        const isGolden = Math.random() < Math.min(0.22 + goldenBonus, 0.08 + coffeeGame.elapsed * 0.002 + goldenBonus);
+        const goldenBonus = getGoldenBonus() + (coffeeGame.dailyMod ? coffeeGame.dailyMod.goldAdd : 0);
+        const isGolden = rnd() < Math.min(0.32 + goldenBonus, 0.08 + coffeeGame.elapsed * 0.002 + goldenBonus);
 
         const giftStyles = [
           { box: '#dc2626', ribbon: '#fde047', boosted: false },
@@ -3742,19 +3968,46 @@
           { box: '#9333ea', ribbon: '#f5d0fe', boosted: true },
           { box: '#eab308', ribbon: '#ffffff', boosted: true }
         ];
-        const gs = giftStyles[isGolden ? 4 : Math.floor(Math.random() * 4)];
+        const gs = giftStyles[isGolden ? 4 : Math.floor(rnd() * 4)];
         coffeeGame.cups.push({
-          x: margin + Math.random() * spawnW,
+          x: margin + rnd() * spawnW,
           y: -36,
-          vy: (165 + Math.random() * 65) * difficulty,
-          vx: (Math.random() - 0.5) * 38 * Math.min(2, difficulty),
-          rot: (Math.random() - 0.5) * 0.35,
-          vRot: (Math.random() - 0.5) * 2.4,
-          scale: isGolden ? 1.12 : 0.96 + Math.random() * 0.14,
+          vy: (165 + rnd() * 65) * difficulty,
+          vx: (rnd() - 0.5) * 38 * Math.min(2, difficulty),
+          rot: (rnd() - 0.5) * 0.35,
+          vRot: (rnd() - 0.5) * 2.4,
+          scale: isGolden ? 1.12 : 0.96 + rnd() * 0.14,
           golden: isGolden,
           giftStyle: gs,
-          steamPhase: Math.random() * Math.PI * 2
+          steamPhase: rnd() * Math.PI * 2
         });
+      }
+
+      function spawnArcadeBooster() {
+        const rnd = coffeeGame.rng || Math.random;
+        const def = ARCADE_BOOSTERS[Math.floor(rnd() * ARCADE_BOOSTERS.length)];
+        const margin = 90;
+        const spawnW = Math.max(180, sceneW - margin * 2);
+        coffeeGame.boosters.push({
+          def,
+          x: margin + rnd() * spawnW,
+          y: -32,
+          vy: 145 + rnd() * 35,
+          phase: rnd() * Math.PI * 2
+        });
+      }
+
+      function submitDailyRunScore(score) {
+        const apiBase = (window.SchrebaAuth && window.SchrebaAuth.getApiBase) ? window.SchrebaAuth.getApiBase() : 'https://schreba-game-m27u.onrender.com';
+        const token = (window.SchrebaAuth && window.SchrebaAuth.getToken) ? window.SchrebaAuth.getToken() : '';
+        const u = window.SchrebaAuth && window.SchrebaAuth.getCurrentUser();
+        const headers = { 'Content-Type': 'application/json' };
+        if (token) headers['Authorization'] = 'Bearer ' + token;
+        fetch(apiBase + '/api/daily', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ score, nick: profile.nick || 'Игрок', uid: u && u.uid ? u.uid : null, skin: profile.selectedSkin || 'original' })
+        }).catch(() => {});
       }
 
       function updateCappuccinoGame(dt) {
@@ -3775,15 +4028,30 @@
         }
 
         if (coffeeGame.gameOver || gamePaused) return;
-        if (coffeeGame.variant === 'timed') {
+        if (coffeeGame.variant === 'timed' || coffeeGame.variant === 'daily') {
           coffeeGame.timeLeft = Math.max(0, coffeeGame.timeLeft - dt);
           if (coffeeGame.timeLeft <= 0) {
             coffeeGame.gameOver = true;
-            if (coffeeGame.score > (progress.stats.timedBest || 0)) progress.stats.timedBest = coffeeGame.score;
-            playerCoins += coffeeGame.score * 5;
+            if (coffeeGame.variant === 'timed') {
+              if (coffeeGame.score > (progress.stats.timedBest || 0)) progress.stats.timedBest = coffeeGame.score;
+              playerCoins += coffeeGame.score * 5;
+            } else {
+              if (coffeeGame.score > (progress.stats.dailyBest || 0)) progress.stats.dailyBest = coffeeGame.score;
+              const cm = (coffeeGame.dailyMod && coffeeGame.dailyMod.coinMul) || 6;
+              playerCoins += coffeeGame.score * cm;
+              submitDailyRunScore(coffeeGame.score);
+            }
             playSfx('win');
+            triggerHaptic([20, 40, 25]);
+            checkAchievements();
             saveProgress();
             return;
+          }
+        }
+
+        for (const k of Object.keys(coffeeGame.activeBoosts)) {
+          if (coffeeGame.activeBoosts[k] > 0) {
+            coffeeGame.activeBoosts[k] = Math.max(0, coffeeGame.activeBoosts[k] - dt);
           }
         }
 
@@ -3805,24 +4073,57 @@
         const targetTilt = Math.max(-0.24, Math.min(0.24, vx * 0.00032));
         coffeeGame.playerTilt += (targetTilt - coffeeGame.playerTilt) * Math.min(1, dt * 14);
 
+        const rndU = coffeeGame.rng || Math.random;
         coffeeGame.spawnTimer -= dt;
         if (coffeeGame.spawnTimer <= 0) {
           spawnCappuccinoCup();
-          if (coffeeGame.elapsed > 14 && Math.random() < Math.min(0.45, (coffeeGame.elapsed - 14) * 0.015)) {
+          if (coffeeGame.elapsed > 14 && rndU() < Math.min(0.45, (coffeeGame.elapsed - 14) * 0.015)) {
             spawnCappuccinoCup();
           }
           const interval = Math.max(0.26, 1.08 - coffeeGame.elapsed * 0.019 - coffeeGame.score * 0.003);
-          coffeeGame.spawnTimer = interval * (0.82 + Math.random() * 0.36);
+          coffeeGame.spawnTimer = interval * (0.82 + rndU() * 0.36);
+        }
+
+        if (coffeeGame.variant !== 'training') {
+          coffeeGame.boosterTimer -= dt;
+          if (coffeeGame.boosterTimer <= 0) {
+            spawnArcadeBooster();
+            const freqMul = coffeeGame.dailyMod ? coffeeGame.dailyMod.boostFreq : 1;
+            coffeeGame.boosterTimer = (9.5 + rndU() * 5.0) * freqMul;
+          }
         }
 
         const catchY = 316;
-        const magnetMul = getMagnetMul();
+        const boostMagnetMul = coffeeGame.activeBoosts.magnet > 0 ? 1.85 : 1;
+        const magnetMul = getMagnetMul() * boostMagnetMul;
         const catchRadiusX = 76 * magnetMul;
         const catchRadiusY = 58 * magnetMul;
 
+        for (let i = coffeeGame.boosters.length - 1; i >= 0; i--) {
+          const b = coffeeGame.boosters[i];
+          b.y += b.vy * dt;
+          b.x += Math.sin(time * 3.2 + b.phase) * 34 * dt;
+          if (Math.hypot(b.x - coffeeGame.playerX, b.y - catchY) < 76) {
+            coffeeGame.activeBoosts[b.def.id] = b.def.dur;
+            progress.stats.boostersPicked = (progress.stats.boostersPicked || 0) + 1;
+            playSfx('booster');
+            triggerHaptic([16, 24, 16]);
+            coffeeGame.popups.push({ x: b.x, y: b.y - 16, text: b.def.icon + ' ' + b.def.label + '!', color: b.def.color, life: 1.25 });
+            checkAchievements();
+            coffeeGame.boosters.splice(i, 1);
+            continue;
+          }
+          if (b.y > horizonY + 34) coffeeGame.boosters.splice(i, 1);
+        }
+
+        const slowMul = coffeeGame.activeBoosts.slow > 0 ? 0.52 : 1;
+        const dailySpd = coffeeGame.dailyMod ? coffeeGame.dailyMod.spdMul : 1;
         for (let i = coffeeGame.cups.length - 1; i >= 0; i--) {
           const cup = coffeeGame.cups[i];
-          const spdMul = coffeeGame.variant === 'newyear' ? 1.92 : (coffeeGame.variant === 'hardcore' ? 1.42 : 1);
+          const spdMul = (coffeeGame.variant === 'newyear' ? 1.92 : (coffeeGame.variant === 'hardcore' ? 1.42 : dailySpd)) * slowMul;
+          if (coffeeGame.activeBoosts.magnet > 0 && Math.abs(cup.y - catchY) < 170) {
+            cup.x += (coffeeGame.playerX - cup.x) * Math.min(1, dt * 4.8);
+          }
           cup.y += cup.vy * spdMul * dt;
           cup.x += cup.vx * spdMul * dt;
           cup.rot += cup.vRot * dt;
@@ -3849,7 +4150,11 @@
             }
             const gained = (cup.golden ? 3 : 1) + Math.floor(coffeeGame.combo / 5);
             coffeeGame.score += gained;
+            if (coffeeGame.activeBoosts.doubleCoins > 0 && coffeeGame.variant !== 'training') {
+              playerCoins += gained * 4;
+            }
             playSfx(cup.golden ? 'golden' : 'cup');
+            if (cup.golden) triggerHaptic(18);
             if (coffeeGame.variant === 'normal' && coffeeGame.score > coffeeGame.bestScore) {
               coffeeGame.bestScore = coffeeGame.score;
             } else if (coffeeGame.variant === 'hardcore' && coffeeGame.score > (progress.stats.hardcoreBest || 0)) {
@@ -3900,6 +4205,16 @@
               coffeeGame.cups.splice(i, 1);
               continue;
             }
+            if (coffeeGame.activeBoosts.shield > 0) {
+              coffeeGame.activeBoosts.shield = 0;
+              coffeeGame.saves += 1;
+              progress.stats.totalSaves += 1;
+              playSfx('shieldHit');
+              triggerHaptic(16);
+              coffeeGame.popups.push({ x: cup.x, y: horizonY - 12, text: '🛡️ Щит спас!', color: '#4ade80', life: 1.1 });
+              coffeeGame.cups.splice(i, 1);
+              continue;
+            }
             if (Math.random() < getSpareChance()) {
               coffeeGame.saves += 1;
               progress.stats.totalSaves += 1;
@@ -3931,9 +4246,14 @@
 
             if (coffeeGame.lives <= 0) {
               coffeeGame.gameOver = true;
-              const coinMul = coffeeGame.variant === 'hardcore' ? 10 : 5;
+              const coinMul = coffeeGame.variant === 'hardcore' ? 10 : (coffeeGame.dailyMod ? coffeeGame.dailyMod.coinMul : 5);
               if (coffeeGame.variant !== 'training') playerCoins += coffeeGame.score * coinMul;
+              if (coffeeGame.variant === 'daily') {
+                if (coffeeGame.score > (progress.stats.dailyBest || 0)) progress.stats.dailyBest = coffeeGame.score;
+                submitDailyRunScore(coffeeGame.score);
+              }
               playSfx('lose');
+              triggerHaptic([35, 30, 45]);
               trackQuestProgress(true);
               checkAchievements();
               if (coffeeGame.ranked) finishRankedMatch(false);
@@ -4099,12 +4419,33 @@
         drawSceneBackground(t);
         drawEnergyHorizon(t);
 
+        if (coffeeGame.activeBoosts.slow > 0) {
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
+          ctx.fillRect(0, 0, sceneW, sceneH);
+        }
         if (coffeeGame.variant === 'newyear') {
           drawSnowfall(t, 0.016, 1.45);
         }
         for (const cup of coffeeGame.cups) {
           if (coffeeGame.variant === 'newyear') drawNewYearGiftBox(cup, t);
           else drawCappuccinoCup(cup, t);
+        }
+        for (const b of coffeeGame.boosters) {
+          ctx.save();
+          ctx.translate(b.x, b.y);
+          const pulse = 1 + 0.1 * Math.sin(t * 7 + b.phase);
+          ctx.beginPath();
+          ctx.arc(0, 0, 21 * pulse, 0, Math.PI * 2);
+          ctx.fillStyle = b.def.color + '2e';
+          ctx.fill();
+          ctx.strokeStyle = b.def.color;
+          ctx.lineWidth = 2.2;
+          ctx.stroke();
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.font = '18px "Inter", sans-serif';
+          ctx.fillText(b.def.icon, 0, 1);
+          ctx.restore();
         }
 
         const px = coffeeGame.playerX;
@@ -4113,6 +4454,22 @@
 
         ctx.save();
         ctx.translate(px, py);
+        if (coffeeGame.activeBoosts.magnet > 0) {
+          ctx.beginPath();
+          ctx.arc(0, 0, 86 + Math.sin(t * 8) * 6, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+          ctx.lineWidth = 2.2;
+          ctx.stroke();
+        }
+        if (coffeeGame.activeBoosts.shield > 0) {
+          ctx.beginPath();
+          ctx.arc(0, 0, 74, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(74, 222, 128, 0.12)';
+          ctx.fill();
+          ctx.strokeStyle = '#4ade80';
+          ctx.lineWidth = 2.6;
+          ctx.stroke();
+        }
         ctx.rotate(coffeeGame.playerTilt);
 
         drawSkinFigure(t, targetH, { blur: 18, alpha: 0.62, off: 2 });
@@ -4156,6 +4513,8 @@
         if (coffeeGame.variant === 'newyear') {
           const boxTotal = newYearEvent.lastRunBoxes + newYearEvent.lastRunGold;
           ctx.fillText(`🎄 Подарки: ${boxTotal} · ${coffeeGame.score} оч.`, sceneW * 0.5, 33);
+        } else if (coffeeGame.variant === 'daily') {
+          ctx.fillText(`📅 День: ${coffeeGame.score}`, sceneW * 0.5, 32);
         } else {
           ctx.fillText(`Капучино: ${coffeeGame.score}`, sceneW * 0.5, 32);
         }
@@ -4167,7 +4526,29 @@
           ctx.fillText(`Комбо x${coffeeGame.combo}`, sceneW * 0.5, coffeeGame.ranked ? 72 : 54);
         }
 
-        if (coffeeGame.variant === 'timed') {
+        const activeList = ARCADE_BOOSTERS.filter((bd) => coffeeGame.activeBoosts[bd.id] > 0);
+        if (activeList.length) {
+          const bw = 104, bh = 22, bgap = 6;
+          const totW = activeList.length * bw + (activeList.length - 1) * bgap;
+          let bx = sceneW * 0.5 - totW * 0.5;
+          const by = coffeeGame.combo >= 3 ? 68 : 54;
+          for (const bd of activeList) {
+            const rem = coffeeGame.activeBoosts[bd.id];
+            roundRectPath(bx, by, bw, bh, 99);
+            ctx.fillStyle = 'rgba(12, 5, 24, 0.84)';
+            ctx.fill();
+            ctx.strokeStyle = bd.color;
+            ctx.lineWidth = 1.4;
+            ctx.stroke();
+            ctx.fillStyle = bd.color;
+            ctx.font = '800 10.5px "Inter", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(bd.icon + ' ' + rem.toFixed(1) + 'с', bx + bw * 0.5, by + 11.5);
+            bx += bw + bgap;
+          }
+        }
+
+        if (coffeeGame.variant === 'timed' || coffeeGame.variant === 'daily') {
           ctx.textAlign = 'right';
           ctx.fillStyle = coffeeGame.timeLeft <= 10 ? '#fb7185' : '#fde047';
           ctx.font = '900 20px "Montserrat", sans-serif';
@@ -4377,9 +4758,9 @@
         ranked.play = { x: x0 + 10, y: r3Y + r3H - 36, w: playW, h: 28 };
         ranked.rewards = { x: ranked.play.x + playW + 6, y: r3Y + r3H - 36, w: halfW - 20 - playW - 6, h: 28 };
 
-        const pillGap = 6;
-        const pillH = (r3H - pillGap * 2) / 3;
-        const items = [2, 3, 4].map((modeIdx, i) => ({
+        const pillGap = 5;
+        const pillH = (r3H - pillGap * 3) / 4;
+        const items = [5, 2, 3, 4].map((modeIdx, i) => ({
           modeIdx,
           x: x0 + halfW + gap,
           y: r3Y + i * (pillH + pillGap),
@@ -4399,6 +4780,7 @@
         return {
           openWorld, nyMode, boss, feat, ranked, items,
           treePanel, treeArea,
+          btnDecor: { x: tx + treeW - 76, y: top + 7, w: 66, h: 22 },
           btnIndex: { x: tx + 10, y: bY, w: bW, h: btnBarH },
           btnBox:   { x: tx + 10 + bW + btnGap, y: bY, w: bW, h: btnBarH },
           btnBag:   { x: tx + 10 + (bW + btnGap) * 2, y: bY, w: bW, h: btnBarH }
@@ -4508,39 +4890,80 @@
         const tr = getTreeImageRect(L.treeArea);
         const cx = tr.x + tr.w * 0.5;
 
+        const dec = newYearEvent.decor || { topper: 'star', garland: 'warm', bg: 'winter' };
         ctx.save();
         roundRectPath(TP.x, TP.y, TP.w, TP.h, 18);
         const pbg = ctx.createLinearGradient(TP.x, TP.y, TP.x, TP.y + TP.h);
-        pbg.addColorStop(0, '#071726');
-        pbg.addColorStop(0.65, '#0b1e33');
-        pbg.addColorStop(1, '#140c29');
+        if (dec.bg === 'space') {
+          pbg.addColorStop(0, '#09031c'); pbg.addColorStop(0.55, '#1e0b42'); pbg.addColorStop(1, '#090214');
+        } else if (dec.bg === 'city') {
+          pbg.addColorStop(0, '#0c1028'); pbg.addColorStop(0.6, '#1f163b'); pbg.addColorStop(1, '#120a24');
+        } else {
+          pbg.addColorStop(0, '#071726'); pbg.addColorStop(0.65, '#0b1e33'); pbg.addColorStop(1, '#140c29');
+        }
         ctx.fillStyle = pbg;
         ctx.fill();
         ctx.strokeStyle = newYearEvent.placing ? '#fde047' : 'rgba(74, 222, 128, 0.5)';
         ctx.lineWidth = newYearEvent.placing ? 2.2 : 1.5;
         ctx.stroke();
 
-        // Шапка панели ёлки
+        // Шапка панели ёлки + кнопка 🎨 Декор (#14)
         ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
         ctx.fillStyle = '#fef08a';
-        ctx.font = '900 13.5px "Montserrat", sans-serif';
-        ctx.fillText('🎄 Ёлка  ' + newYearEvent.tree.length + '/' + NY_MAX_TREE, TP.x + 12, TP.y + 19);
-        ctx.textAlign = 'right';
-        ctx.fillStyle = newYearEvent.placing ? '#4ade80' : '#94a3b8';
-        ctx.font = '700 10px "Inter", sans-serif';
-        ctx.fillText(newYearEvent.placing ? 'Нажми на ветку!' : 'Тяни игрушки • 50 слотов', TP.x + TP.w - 12, TP.y + 19);
+        ctx.font = '900 13px "Montserrat", sans-serif';
+        ctx.fillText('🎄 Ёлка ' + newYearEvent.tree.length + '/' + NY_MAX_TREE, TP.x + 12, TP.y + 18);
+        const db = L.btnDecor;
+        if (db) {
+          const dhv = hoveredId === 'nyTreeDecor';
+          roundRectPath(db.x, db.y, db.w, db.h, 99);
+          ctx.fillStyle = dhv ? 'rgba(168,85,247,0.45)' : 'rgba(168,85,247,0.22)';
+          ctx.fill();
+          ctx.strokeStyle = dhv ? '#ffffff' : 'rgba(216,180,254,0.6)';
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#f3e8ff';
+          ctx.font = '800 10px "Inter", sans-serif';
+          ctx.fillText('🎨 Декор', db.x + db.w * 0.5, db.y + db.h * 0.5 + 0.5);
+        }
 
-        // Мягкое сияние за реалистичной елью
-        const glow = ctx.createRadialGradient(cx, tr.y + tr.h * 0.52, 8, cx, tr.y + tr.h * 0.52, tr.w * 0.72);
-        glow.addColorStop(0, 'rgba(34, 197, 94, 0.22)');
-        glow.addColorStop(1, 'rgba(34, 197, 94, 0)');
-        ctx.fillStyle = glow;
-        ctx.fillRect(TP.x + 4, TP.y + 30, TP.w - 8, tr.h + 10);
-
-        // Лёгкий снежок в карточке ёлки
+        // Фоновая декорация (лес / космос / ночной город) + снежок
         ctx.save();
         roundRectPath(TP.x + 2, TP.y + 2, TP.w - 4, TP.h - 4, 16);
         ctx.clip();
+        if (dec.bg === 'space') {
+          const neb = ctx.createRadialGradient(cx, tr.y + tr.h * 0.35, 10, cx, tr.y + tr.h * 0.35, tr.w * 0.9);
+          neb.addColorStop(0, 'rgba(192, 132, 252, 0.28)'); neb.addColorStop(1, 'rgba(192, 132, 252, 0)');
+          ctx.fillStyle = neb; ctx.fillRect(TP.x, TP.y, TP.w, TP.h);
+          for (let i = 0; i < 24; i++) {
+            const sx = TP.x + ((i * 73 + 19) % TP.w);
+            const sy = TP.y + 28 + ((i * 47 + 11) % (TP.h - 90));
+            ctx.fillStyle = i % 3 === 0 ? '#fde047' : '#e0f2fe';
+            ctx.globalAlpha = 0.3 + 0.7 * Math.abs(Math.sin(t * 2 + i));
+            ctx.beginPath(); ctx.arc(sx, sy, 1 + (i % 2) * 0.8, 0, Math.PI * 2); ctx.fill();
+          }
+          ctx.globalAlpha = 1;
+        } else if (dec.bg === 'city') {
+          const baseY = TP.y + TP.h - 56;
+          for (let i = 0; i < 9; i++) {
+            const bw = Math.ceil(TP.w / 9) + 2;
+            const bh = 38 + ((i * 37) % 64);
+            const bx = TP.x + i * (TP.w / 9);
+            ctx.fillStyle = 'rgba(15, 10, 32, 0.72)';
+            ctx.fillRect(bx, baseY - bh, bw, bh + 12);
+            ctx.fillStyle = 'rgba(253, 224, 71, 0.35)';
+            for (let wy = baseY - bh + 8; wy < baseY - 6; wy += 12) {
+              ctx.fillRect(bx + 5, wy, 4, 5);
+              ctx.fillRect(bx + bw - 10, wy, 4, 5);
+            }
+          }
+        } else {
+          const glow = ctx.createRadialGradient(cx, tr.y + tr.h * 0.52, 8, cx, tr.y + tr.h * 0.52, tr.w * 0.72);
+          glow.addColorStop(0, 'rgba(34, 197, 94, 0.22)');
+          glow.addColorStop(1, 'rgba(34, 197, 94, 0)');
+          ctx.fillStyle = glow;
+          ctx.fillRect(TP.x + 4, TP.y + 30, TP.w - 8, tr.h + 10);
+        }
         for (let i = 0; i < 16; i++) {
           const sx = TP.x + ((i * 53 + t * (9 + i % 4)) % TP.w);
           const sy = TP.y + ((i * 41 + t * (16 + i % 5)) % (TP.h - 60));
@@ -4554,34 +4977,66 @@
           ctx.drawImage(nySprites.tree, tr.x, tr.y, tr.w, tr.h);
         }
 
-        // Тёплые мерцающие огоньки по веткам
-        const bulbC = ['#fde047', '#fb923c', '#38bdf8', '#f472b6', '#86efac'];
-        for (let k = 0; k < 22; k++) {
-          const p = 0.14 + (k / 22) * 0.74;
-          const by = tr.y + p * tr.h;
-          const hw = tr.w * (0.06 + (p - 0.1) * 0.44);
-          const bx = cx + Math.sin(k * 2.4) * hw;
-          ctx.fillStyle = bulbC[k % bulbC.length];
-          ctx.globalAlpha = 0.35 + 0.65 * Math.abs(Math.sin(t * 3.1 + k * 0.85));
-          ctx.beginPath(); ctx.arc(bx, by, 2.2, 0, Math.PI * 2); ctx.fill();
+        // Гирлянда (Тёплый / RGB / Неон фиолет / Выкл) (#14)
+        if (dec.garland !== 'off') {
+          const bulbPal = dec.garland === 'warm'
+            ? ['#fde047', '#fbbf24', '#fb923c', '#fef08a']
+            : dec.garland === 'neon'
+              ? ['#c084fc', '#a855f7', '#38bdf8', '#f472b6']
+              : ['#ef4444', '#facc15', '#4ade80', '#38bdf8', '#c084fc'];
+          for (let k = 0; k < 24; k++) {
+            const p = 0.14 + (k / 24) * 0.74;
+            const by = tr.y + p * tr.h;
+            const hw = tr.w * (0.06 + (p - 0.1) * 0.44);
+            const bx = cx + Math.sin(k * 2.35) * hw;
+            const colIdx = dec.garland === 'rgb' ? (k + Math.floor(t * 3)) % bulbPal.length : (k % bulbPal.length);
+            ctx.fillStyle = bulbPal[colIdx];
+            ctx.globalAlpha = 0.38 + 0.62 * Math.abs(Math.sin(t * 3.1 + k * 0.85));
+            ctx.beginPath(); ctx.arc(bx, by, 2.4, 0, Math.PI * 2); ctx.fill();
+          }
+          ctx.globalAlpha = 1;
         }
-        ctx.globalAlpha = 1;
 
-        // Звезда на макушке
+        // Верхушка ёлки (Звезда / Снежинка / Корона / Неон ромб) (#14)
         ctx.save();
         ctx.translate(cx, tr.y + 4);
         const sr = 11 + Math.sin(t * 3) * 1;
-        ctx.fillStyle = 'rgba(253, 224, 71, 0.32)';
-        ctx.beginPath(); ctx.arc(0, 0, sr + 6, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#fde047';
-        ctx.beginPath();
-        for (let k = 0; k < 10; k++) {
-          const a = -Math.PI / 2 + k * Math.PI / 5;
-          const rad = k % 2 === 0 ? sr : sr * 0.45;
-          if (k === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
-          else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+        if (dec.topper === 'snowflake') {
+          ctx.strokeStyle = '#7dd3fc';
+          ctx.lineWidth = 2;
+          for (let k = 0; k < 6; k++) {
+            const a = k * Math.PI / 3 + t * 0.4;
+            ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * sr, Math.sin(a) * sr); ctx.stroke();
+          }
+          ctx.fillStyle = '#e0f2fe';
+          ctx.beginPath(); ctx.arc(0, 0, 3.2, 0, Math.PI * 2); ctx.fill();
+        } else if (dec.topper === 'crown') {
+          ctx.fillStyle = '#fbbf24';
+          ctx.beginPath();
+          ctx.moveTo(-10, 6); ctx.lineTo(-11, -5); ctx.lineTo(-4, 0); ctx.lineTo(0, -8); ctx.lineTo(4, 0); ctx.lineTo(11, -5); ctx.lineTo(10, 6);
+          ctx.closePath(); ctx.fill();
+          ctx.strokeStyle = '#fef08a'; ctx.lineWidth = 1.2; ctx.stroke();
+        } else if (dec.topper === 'diamond') {
+          ctx.fillStyle = 'rgba(192, 132, 252, 0.35)';
+          ctx.beginPath(); ctx.arc(0, 0, sr + 5, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#c084fc';
+          ctx.beginPath();
+          ctx.moveTo(0, -sr - 2); ctx.lineTo(sr * 0.78, 0); ctx.lineTo(0, sr + 2); ctx.lineTo(-sr * 0.78, 0);
+          ctx.closePath(); ctx.fill();
+          ctx.strokeStyle = '#f5d0fe'; ctx.lineWidth = 1.4; ctx.stroke();
+        } else {
+          ctx.fillStyle = 'rgba(253, 224, 71, 0.32)';
+          ctx.beginPath(); ctx.arc(0, 0, sr + 6, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#fde047';
+          ctx.beginPath();
+          for (let k = 0; k < 10; k++) {
+            const a = -Math.PI / 2 + k * Math.PI / 5;
+            const rad = k % 2 === 0 ? sr : sr * 0.45;
+            if (k === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+            else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+          }
+          ctx.closePath(); ctx.fill();
         }
-        ctx.closePath(); ctx.fill();
         ctx.restore();
 
         // Реальные HD-игрушки, повешенные на ветки!
@@ -4658,6 +5113,23 @@
       const nyModalBody = document.getElementById('nyModalBody');
       const nyCloseBtn = document.getElementById('nyCloseBtn');
       let nyAnimTimer = null;
+
+      function escapeHtml(s) {
+        return String(s == null ? '' : s)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function openNewYearModal(title, html) {
+        if (!nyBackdrop || !nyModalTitle || !nyModalBody) return;
+        if (nyAnimTimer) { clearTimeout(nyAnimTimer); nyAnimTimer = null; }
+        nyModalTitle.textContent = title || '';
+        nyModalBody.innerHTML = html || '';
+        nyBackdrop.classList.add('open');
+      }
 
       function closeNewYearModal() {
         if (nyAnimTimer) { clearTimeout(nyAnimTimer); nyAnimTimer = null; }
@@ -5010,6 +5482,140 @@
         nyAnimTimer = setTimeout(doReveal, 950);
       }
 
+
+      // ---- Модалка декора ёлки: Верхушка / Гирлянда / Фон (#14) ----
+      function openTreeDecorModal() {
+        const dec = newYearEvent.decor || (newYearEvent.decor = { topper: 'star', garland: 'warm', bg: 'winter' });
+        const mkRow = (arr, cur, attr) =>
+          '<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:7px;margin-bottom:12px">' +
+          arr.map((it) =>
+            '<button type="button" class="sg-btn ' + (cur === it.id ? 'sg-btn-primary' : '') + '" data-' + attr + '="' + it.id + '" style="min-height:38px;font-size:12px;padding:6px 8px">' + it.name + '</button>'
+          ).join('') + '</div>';
+        openNewYearModal(
+          '🎨 Декор новогодней ёлки',
+          '<div class="sg-rooms-label">Верхушка ёлки</div>' + mkRow(NY_TOPPERS, dec.topper, 'topper') +
+          '<div class="sg-rooms-label">Режим гирлянды</div>' + mkRow(NY_GARLANDS, dec.garland, 'garland') +
+          '<div class="sg-rooms-label">Фон за ёлкой</div>' + mkRow(NY_TREE_BGS, dec.bg, 'treebg')
+        );
+        nyModalBody.querySelectorAll('[data-topper]').forEach((b) => b.addEventListener('click', () => {
+          newYearEvent.decor.topper = b.getAttribute('data-topper');
+          playSfx('click'); saveProgress(); openTreeDecorModal();
+        }));
+        nyModalBody.querySelectorAll('[data-garland]').forEach((b) => b.addEventListener('click', () => {
+          newYearEvent.decor.garland = b.getAttribute('data-garland');
+          playSfx('click'); saveProgress(); openTreeDecorModal();
+        }));
+        nyModalBody.querySelectorAll('[data-treebg]').forEach((b) => b.addEventListener('click', () => {
+          newYearEvent.decor.bg = b.getAttribute('data-treebg');
+          playSfx('click'); saveProgress(); openTreeDecorModal();
+        }));
+      }
+
+      // ---- Модалка выбора Титулов под ником (#19) ----
+      function openTitlesModal() {
+        const unlocked = getUnlockedTitles();
+        const allTitleAchs = achievementDefs.filter((a) => a.title);
+        let html = '<div style="font-size:12.5px;color:#cbd5e1;margin-bottom:10px">Выбери открытый титул — он отображается под твоим ником в меню, профиле и таблице лидеров.</div>';
+        html += '<div style="display:grid;gap:7px">';
+        html += '<button type="button" class="sg-btn ' + (!profile.equippedTitle ? 'sg-btn-primary' : '') + '" data-set-title="" style="justify-content:space-between;display:flex;padding:9px 12px;font-size:12.5px"><span>Без титула (статус по умолчанию)</span><span>' + (!profile.equippedTitle ? '✓' : '') + '</span></button>';
+        for (const tName of unlocked) {
+          const active = profile.equippedTitle === tName;
+          html += '<button type="button" class="sg-btn ' + (active ? 'sg-btn-primary' : '') + '" data-set-title="' + escapeHtml(tName) + '" style="justify-content:space-between;display:flex;padding:9px 12px;font-size:12.5px"><span>✦ ' + escapeHtml(tName) + '</span><span>' + (active ? '✓ Надет' : 'Надеть') + '</span></button>';
+        }
+        const locked = allTitleAchs.filter((a) => !unlocked.includes(a.title));
+        if (locked.length) {
+          html += '<div style="margin-top:6px;font-size:11px;font-weight:800;color:#94a3b8;text-transform:uppercase">Закрытые титулы</div>';
+          for (const a of locked) {
+            html += '<div style="padding:8px 11px;border-radius:10px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);font-size:12px;color:#94a3b8;display:flex;justify-content:space-between;gap:8px"><span>🔒 ✦ ' + escapeHtml(a.title) + '</span><span style="font-size:11px">' + escapeHtml(a.desc) + '</span></div>';
+          }
+        }
+        html += '</div>';
+        openNewYearModal('🎖️ Титулы игрока (' + unlocked.length + ')', html);
+        nyModalBody.querySelectorAll('[data-set-title]').forEach((b) => b.addEventListener('click', () => {
+          profile.equippedTitle = b.getAttribute('data-set-title') || '';
+          playSfx('click');
+          saveProgress();
+          showToast(profile.equippedTitle ? ('Титул: ✦ ' + profile.equippedTitle) : 'Титул снят');
+          openTitlesModal();
+        }));
+      }
+
+      // ---- Ежедневный календарь наград (7 / 30 дней) (#15) ----
+      function getCalendarRewardDef(day) {
+        if (day === 30) return { day, icon: '👑', label: 'Рамка + 5000', desc: 'Рамка «Корона Ветерана» + Титул «Ветеран 30 дней» + 5 000 мон.', coins: 5000, frame: 'calendar_gold', title: 'Ветеран 30 дней' };
+        if (day === 14 || day === 28) return { day, icon: '✨', label: 'Зол. коробка', desc: 'Золотая коробка + 800 монет', coins: 800, goldBoxes: 1 };
+        if (day === 7 || day === 21) return { day, icon: '🎁', label: 'Коробка +400', desc: 'Подарочная коробка + 400 монет', coins: 400, boxes: 1 };
+        const coins = 150 + ((day - 1) % 7) * 50 + Math.floor((day - 1) / 7) * 75;
+        return { day, icon: '🪙', label: '+' + coins, desc: '+' + coins + ' монет', coins };
+      }
+
+      function canClaimCalendarToday() {
+        const cal = profile.calendar || (profile.calendar = { streak: 0, totalDays: 0, lastClaimDate: '', claimedDays: [] });
+        return cal.lastClaimDate !== getDailyDateKey();
+      }
+
+      function claimCalendarToday() {
+        const cal = profile.calendar || (profile.calendar = { streak: 0, totalDays: 0, lastClaimDate: '', claimedDays: [] });
+        const today = getDailyDateKey();
+        if (cal.lastClaimDate === today) {
+          showToast('Сегодняшняя награда уже получена! Возвращайся завтра.');
+          return false;
+        }
+        const nextDay = ((cal.totalDays || 0) % 30) + 1;
+        const def = getCalendarRewardDef(nextDay);
+        cal.lastClaimDate = today;
+        cal.totalDays = (cal.totalDays || 0) + 1;
+        cal.streak = (cal.streak || 0) + 1;
+        if (!Array.isArray(cal.claimedDays)) cal.claimedDays = [];
+        if (!cal.claimedDays.includes(nextDay)) cal.claimedDays.push(nextDay);
+        if (def.coins) playerCoins += def.coins;
+        if (def.boxes) newYearEvent.boxes += def.boxes;
+        if (def.goldBoxes) newYearEvent.goldBoxes += def.goldBoxes;
+        if (def.frame) {
+          profile.ownedFrames[def.frame] = true;
+          profile.frame = def.frame;
+        }
+        if (def.title && !profile.equippedTitle) profile.equippedTitle = def.title;
+        playSfx('calendar');
+        triggerHaptic([20, 35, 25]);
+        checkAchievements();
+        saveProgress();
+        showToast('📅 День ' + nextDay + ': ' + def.desc);
+        return true;
+      }
+
+      function buildCalendarHtml() {
+        const cal = profile.calendar || { streak: 0, totalDays: 0, lastClaimDate: '', claimedDays: [] };
+        const canClaim = canClaimCalendarToday();
+        const curDay = ((cal.totalDays || 0) % 30) + (canClaim ? 1 : 0);
+        let html = '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px">' +
+          '<div style="font-size:12.5px;color:#e9d5ff">Серия входов: <strong style="color:#fde047">' + (cal.streak || 0) + ' дн.</strong> · Всего: <strong>' + (cal.totalDays || 0) + '/30</strong></div>' +
+          '<button type="button" id="btnClaimCalNow" class="sg-btn ' + (canClaim ? 'sg-btn-primary' : '') + '" style="padding:7px 14px;font-size:12.5px"' + (canClaim ? '' : ' disabled') + '>' +
+          (canClaim ? ('🎁 Забрать День ' + curDay) : '✓ Забрано сегодня') + '</button></div>';
+        html += '<div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px">';
+        for (let d = 1; d <= 30; d++) {
+          const def = getCalendarRewardDef(d);
+          const done = (cal.totalDays || 0) >= d;
+          const isNext = canClaim && d === curDay;
+          const isSpecial = d === 7 || d === 14 || d === 21 || d === 28 || d === 30;
+          const brd = isNext ? '#4ade80' : (d === 30 ? '#fbbf24' : (isSpecial ? 'rgba(192,132,252,0.6)' : 'rgba(255,255,255,0.12)'));
+          const bg = done ? 'rgba(34,197,94,0.18)' : (isNext ? 'rgba(168,85,247,0.3)' : (d === 30 ? 'rgba(234,179,8,0.18)' : 'rgba(255,255,255,0.04)'));
+          html += '<div style="padding:6px 4px;border-radius:10px;text-align:center;border:1.4px solid ' + brd + ';background:' + bg + '">' +
+            '<div style="font-size:9.5px;font-weight:800;color:#cbd5e1">День ' + d + '</div>' +
+            '<div style="font-size:17px;margin:2px 0">' + (done ? '✅' : def.icon) + '</div>' +
+            '<div style="font-size:9.5px;font-weight:700;color:' + (isSpecial ? '#fde047' : '#e9d5ff') + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + def.label + '</div>' +
+          '</div>';
+        }
+        html += '</div>';
+        return html;
+      }
+
+      function openCalendarModal() {
+        openNewYearModal('📅 Календарь наград (30 дней)', buildCalendarHtml());
+        const b = nyModalBody.querySelector('#btnClaimCalNow');
+        if (b) b.addEventListener('click', () => { if (claimCalendarToday()) openCalendarModal(); });
+      }
+
       function drawModesScreen(t) {
         ensureNySprites();
         const L = getModesLayout();
@@ -5066,12 +5672,16 @@
           ctx.stroke();
           ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
           ctx.fillStyle = '#ffffff';
-          ctx.font = '800 12.5px "Montserrat", sans-serif';
-          ctx.fillText(modes[it.modeIdx], it.x + 12, it.y + it.h * 0.36);
-          const sub = it.modeIdx === 2 ? '1 жизнь • ×2 монеты' : it.modeIdx === 3 ? '60 сек • На рекорд' : 'Без потерь • Тренировка';
-          ctx.fillStyle = '#fde047';
-          ctx.font = '600 9.5px "Inter", sans-serif';
-          ctx.fillText(sub, it.x + 12, it.y + it.h * 0.72);
+          ctx.font = '800 11.5px "Montserrat", sans-serif';
+          const lbl = it.modeIdx === 5 ? '📅 Челлендж дня' : modes[it.modeIdx];
+          ctx.fillText(lbl, it.x + 10, it.y + it.h * 0.36);
+          const sub = it.modeIdx === 5 ? (getTodayDailyMod().mod.name + ' • Топ дня')
+            : it.modeIdx === 2 ? '1 жизнь • ×2 монеты'
+            : it.modeIdx === 3 ? '60 сек • На рекорд'
+            : 'Без потерь • Тренировка';
+          ctx.fillStyle = it.modeIdx === 5 ? '#38bdf8' : '#fde047';
+          ctx.font = '600 9px "Inter", sans-serif';
+          ctx.fillText(fitText(sub, it.w - 18), it.x + 10, it.y + it.h * 0.74);
           ctx.restore();
         }
 
@@ -5798,25 +6408,41 @@
       }
 
       function getAchLayout() {
-        const panel = { x: 24, y: 78, w: sceneW - 48, h: 398 };
+        const panel = { x: 24 + safeL, y: 76, w: sceneW - 48 - safeL - safeR, h: 404 };
         const pad = 14;
-        const cols = sceneW >= 860 ? 4 : 2;
-        const rows = Math.ceil(achievementDefs.length / cols);
-        const colGap = 12;
-        const rowGap = 10;
-        const stripH = 24;
+        const perPage = 12;
+        const totalPages = Math.max(1, Math.ceil(achievementDefs.length / perPage));
+        achScreen.page = Math.max(0, Math.min(totalPages - 1, achScreen.page || 0));
+        const slice = achievementDefs.slice(achScreen.page * perPage, (achScreen.page + 1) * perPage);
+        const cols = sceneW >= 820 ? 4 : 3;
+        const rows = Math.ceil(slice.length / cols);
+        const colGap = 10;
+        const rowGap = 9;
+        const stripH = 28;
+        const footH = 34;
         const gridY = panel.y + 10 + stripH + 8;
-        const gridH = panel.y + panel.h - 12 - gridY;
+        const gridH = panel.y + panel.h - footH - 10 - gridY;
         const cardW = (panel.w - pad * 2 - (cols - 1) * colGap) / cols;
-        const cardH = (gridH - (rows - 1) * rowGap) / rows;
-        const cards = achievementDefs.map((def, i) => ({
+        const cardH = (gridH - (rows - 1) * rowGap) / Math.max(1, rows);
+        const cards = slice.map((def, i) => ({
           def,
           x: panel.x + pad + (i % cols) * (cardW + colGap),
           y: gridY + Math.floor(i / cols) * (cardH + rowGap),
           w: cardW,
           h: cardH
         }));
-        return { panel, strip: { x: panel.x + pad, y: panel.y + 10, w: panel.w - pad * 2, h: stripH }, cards, compact: cardH < 64 };
+        const fy = panel.y + panel.h - footH - 4;
+        return {
+          panel,
+          strip: { x: panel.x + pad, y: panel.y + 10, w: panel.w - pad * 2, h: stripH },
+          btnTitles: { x: panel.x + panel.w - pad - 122, y: panel.y + 11, w: 122, h: 26 },
+          btnPrev: { x: panel.x + panel.w * 0.5 - 120, y: fy, w: 72, h: 28 },
+          btnNext: { x: panel.x + panel.w * 0.5 + 48, y: fy, w: 72, h: 28 },
+          page: achScreen.page,
+          totalPages,
+          cards,
+          compact: cardH < 72
+        };
       }
 
       function drawAchievementsScreen(t) {
@@ -5845,11 +6471,12 @@
         ctx.fillStyle = T.cL;
         ctx.font = '800 13px "Montserrat", sans-serif';
         ctx.fillText('ВСЕ РЕЖИМЫ ИГРЫ', L.strip.x + 4, L.strip.y + L.strip.h * 0.5);
-        ctx.textAlign = 'right';
+        ctx.textAlign = 'center';
         ctx.fillStyle = T.cPale;
         ctx.font = '700 12.5px "Inter", sans-serif';
-        ctx.fillText('Открыто ' + unlocked + ' из ' + achievementDefs.length, L.strip.x + L.strip.w - 4, L.strip.y + L.strip.h * 0.5);
+        ctx.fillText('Открыто ' + unlocked + ' из ' + achievementDefs.length, L.panel.x + L.panel.w * 0.5, L.strip.y + L.strip.h * 0.5);
         ctx.restore();
+        drawPill(L.btnTitles, '🎖️ Титулы (' + getUnlockedTitles().length + ')', hoveredId === 'openTitles', pressedId === 'openTitles', false);
 
         for (const c of L.cards) {
           const def = c.def;
@@ -5945,11 +6572,23 @@
             ctx.shadowColor = 'rgba(0, 0, 0, 0.7)';
             ctx.shadowBlur = SB(3);
           }
-          ctx.fillText(done ? 'Получено' : val + ' / ' + def.target, textX + textMax * 0.5, barY + barH * 0.5 + 0.5);
+          const rewardTag = def.title ? ('✦ ' + def.title) : (def.reward ? '+' + def.reward + ' мон.' : 'Получено');
+          ctx.fillText(done ? ('✓ ' + rewardTag) : (val + ' / ' + def.target + (def.reward ? ' · +' + def.reward : '')), textX + textMax * 0.5, barY + barH * 0.5 + 0.5);
           ctx.restore();
 
           ctx.restore();
         }
+
+        // Пагинация 35 достижений
+        drawPill(L.btnPrev, '← Назад', hoveredId === 'achPrev', pressedId === 'achPrev', false);
+        drawPill(L.btnNext, 'Далее →', hoveredId === 'achNext', pressedId === 'achNext', false);
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#e9d5ff';
+        ctx.font = '800 12.5px "Montserrat", sans-serif';
+        ctx.fillText((L.page + 1) + ' / ' + L.totalPages, L.panel.x + L.panel.w * 0.5, L.btnPrev.y + 14);
+        ctx.restore();
       }
 
       // =========================================================================
@@ -6644,6 +7283,26 @@
       function drawAvatarFrame(id, cx, cy, r, t) {
         ctx.save();
         const u = Math.max(0.6, r / 30);
+        if (id === 'calendar_gold') {
+          const g = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+          g.addColorStop(0, '#fef08a');
+          g.addColorStop(0.5, '#f59e0b');
+          g.addColorStop(1, '#fbbf24');
+          ctx.shadowColor = '#f59e0b';
+          ctx.shadowBlur = SB(10 * u);
+          ringPath(cx, cy, r + 2.4 * u, g, 3.2 * u);
+          ctx.shadowBlur = 0;
+          ringPath(cx, cy, r + 6 * u, 'rgba(254, 240, 138, 0.55)', 1.2 * u);
+          for (let k = 0; k < 8; k++) {
+            const a = t * 0.8 + (k * Math.PI) / 4;
+            const sx = cx + Math.cos(a) * (r + 5.8 * u);
+            const sy = cy + Math.sin(a) * (r + 5.8 * u);
+            ctx.fillStyle = k % 2 === 0 ? '#fef08a' : '#ffffff';
+            ctx.beginPath(); ctx.arc(sx, sy, 1.8 * u, 0, Math.PI * 2); ctx.fill();
+          }
+          ctx.restore();
+          return;
+        }
         if (id === 'neon') {
           ctx.shadowColor = T.cL;
           ctx.shadowBlur = SB(10 * u);
@@ -6905,7 +7564,7 @@
         ctx.save();
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        drawStyledText(profile.nickStyle, profile.nick, px + 26, py - 6, '700 13.5px "Inter", sans-serif', sceneW - 10 - (px + 26), 'left', t);
+        drawStyledText(profile.nickStyle, displayNickWithClan(), px + 26, py - 6, '700 13.5px "Inter", sans-serif', sceneW - 10 - (px + 26), 'left', t);
         ctx.font = '600 11.5px "Inter", sans-serif';
         ctx.fillStyle = profile.ranked.title ? '#fde047' : (hasPremium ? T.c3 : T.cSoft);
         ctx.fillText(statusText(), px + 26, py + 9);
@@ -7686,57 +8345,186 @@
         if (id === 'volUp') { setMusicVolume(Math.min(1, Math.round((profile.music.volume + 0.1) * 100) / 100)); return true; }
         if (id === 'musicVol') return true;
         if (id === 'musicPick') {
-          showToast('Выбор треков появится в следующем обновлении!');
+          cycleMusicTrack();
           return true;
         }
         return false;
       }
 
-      // Окно настроек: управление в мини-игре + фоновая музыка
+      const MUSIC_TRACKS = [
+        {
+          id: 0,
+          name: 'Фиолетовый эмбиент (Трейлер v1.0)',
+          chords: [[45, 52, 57, 64], [41, 48, 55, 64], [48, 55, 62, 64], [43, 50, 59, 64]],
+          bells: [69, 72, 74, 76, 79, 81, 76, 72],
+          tempoMs: 9000
+        },
+        {
+          id: 1,
+          name: 'Зимняя сказка (Новогодний)',
+          chords: [[48, 55, 60, 67], [45, 52, 57, 64], [41, 48, 53, 60], [43, 50, 55, 62]],
+          bells: [72, 76, 79, 84, 79, 74, 72, 67],
+          tempoMs: 8200
+        },
+        {
+          id: 2,
+          name: 'Космический дрифт (Synthwave)',
+          chords: [[38, 45, 53, 60], [34, 41, 50, 57], [36, 43, 52, 60], [33, 40, 48, 55]],
+          bells: [62, 65, 69, 72, 74, 69, 65, 60],
+          tempoMs: 7800
+        },
+        {
+          id: 3,
+          name: 'Ночной эспрессо (Lo-Fi)',
+          chords: [[50, 53, 57, 60, 64], [43, 47, 53, 57, 62], [48, 52, 55, 59, 62], [45, 48, 52, 55, 59]],
+          bells: [64, 67, 69, 71, 74, 71, 67, 64],
+          tempoMs: 7200
+        }
+      ];
+
+      function cycleMusicTrack(targetIdx) {
+        const next = typeof targetIdx === 'number'
+          ? ((targetIdx % MUSIC_TRACKS.length) + MUSIC_TRACKS.length) % MUSIC_TRACKS.length
+          : ((Number(profile.music.track) || 0) + 1) % MUSIC_TRACKS.length;
+        profile.music.track = next;
+        if (music.running) {
+          clearTimeout(music.chordTimer);
+          music.chordIdx = 0;
+          chordLoop();
+        }
+        saveProgress();
+        showToast('🎵 Трек: ' + MUSIC_TRACKS[next].name);
+      }
+
+      // Окно настроек: музыкальный плеер, SFX, сенсорное управление и виброотклик (#17, #20)
       function openSettingsModal() {
         const vol = Math.round(profile.music.volume * 100);
+        const sfxVol = Math.round((profile.music.sfxVolume != null ? profile.music.sfxVolume : 0.8) * 100);
+        const ctrl = profile.controls || { btnScale: 1.0, btnOpacity: 0.92, haptics: true };
+        const opPct = Math.round((ctrl.btnOpacity != null ? ctrl.btnOpacity : 0.92) * 100);
+        const curTrack = MUSIC_TRACKS[Number(profile.music.track) || 0] || MUSIC_TRACKS[0];
         openModal(
-          'Настройки',
-          '<div style="margin-bottom:12px">Управление в мини-игре <strong>«Жреба ловит капучино»</strong>:<br>• Мышь или палец по экрану<br>• Клавиши <strong>← / →</strong> или <strong>A / D</strong></div>' +
-            '<div style="padding-top:10px;border-top:1px solid rgba(192,132,252,0.25)">' +
-            '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px"><strong>Фоновая музыка</strong>' +
-            '<button id="sgMusicToggle" type="button" class="sg-btn sg-btn-primary" style="min-width:74px">' + (profile.music.on ? 'Вкл' : 'Выкл') + '</button></div>' +
-            '<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px"><span>Громкость</span>' +
-            '<input id="sgMusicVol" type="range" min="0" max="100" step="1" value="' + vol + '" style="flex:1;accent-color:#a855f7" />' +
-            '<span id="sgMusicVolLabel" style="min-width:38px;text-align:right">' + vol + '%</span></div>' +
-            '<div style="display:flex;align-items:center;justify-content:space-between;padding-top:10px;border-top:1px solid rgba(192,132,252,0.2)"><strong>Звуковые эффекты (SFX)</strong>' +
-            '<button id="sgSfxToggle" type="button" class="sg-btn sg-btn-primary" style="min-width:74px">' + (profile.music.sfx !== false ? 'Вкл' : 'Выкл') + '</button></div></div>',
-          'Понятно'
+          '⚙️ Настройки',
+          '<div style="display:grid;gap:10px;font-size:13px">' +
+            '<div style="padding:10px;border-radius:12px;background:rgba(255,255,255,0.04);border:1px solid rgba(192,132,252,0.22)">' +
+              '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><strong>🎵 Фоновая музыка</strong>' +
+              '<button id="sgMusicToggle" type="button" class="sg-btn sg-btn-primary" style="flex:0 0 auto;width:76px;padding:6px 10px">' + (profile.music.on ? 'Вкл' : 'Выкл') + '</button></div>' +
+              '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><span style="min-width:72px">Громкость</span>' +
+              '<input id="sgMusicVol" type="range" min="0" max="100" step="1" value="' + vol + '" style="flex:1;accent-color:#a855f7" />' +
+              '<span id="sgMusicVolLabel" style="min-width:36px;text-align:right">' + vol + '%</span></div>' +
+              '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px">' +
+              '<span id="sgTrackLabel" style="font-size:12px;color:#d8b4fe;flex:1">🎶 ' + curTrack.name + '</span>' +
+              '<button id="sgTrackNext" type="button" class="sg-btn" style="flex:0 0 auto;padding:6px 12px;font-size:12px;white-space:nowrap">Сменить трек</button></div>' +
+            '</div>' +
+            '<div style="padding:10px;border-radius:12px;background:rgba(255,255,255,0.04);border:1px solid rgba(192,132,252,0.22)">' +
+              '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><strong>🔊 Звуки (SFX)</strong>' +
+              '<button id="sgSfxToggle" type="button" class="sg-btn sg-btn-primary" style="flex:0 0 auto;width:76px;padding:6px 10px">' + (profile.music.sfx !== false ? 'Вкл' : 'Выкл') + '</button></div>' +
+              '<div style="display:flex;align-items:center;gap:8px"><span style="min-width:72px">Громкость</span>' +
+              '<input id="sgSfxVol" type="range" min="10" max="100" step="5" value="' + sfxVol + '" style="flex:1;accent-color:#a855f7" />' +
+              '<span id="sgSfxVolLabel" style="min-width:36px;text-align:right">' + sfxVol + '%</span></div>' +
+            '</div>' +
+            '<div style="padding:10px;border-radius:12px;background:rgba(255,255,255,0.04);border:1px solid rgba(192,132,252,0.22)">' +
+              '<div style="font-weight:800;margin-bottom:8px">📱 Управление (iPhone / Android) и Вибро</div>' +
+              '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px"><span>Размер кнопок навыков</span>' +
+              '<div style="display:flex;gap:4px">' +
+                '<button type="button" class="sg-btn sg-sz-btn ' + (ctrl.btnScale <= 0.9 ? 'sg-btn-primary' : '') + '" data-sz="0.85" style="flex:0 0 auto;width:36px;padding:5px 0;font-size:12px">S</button>' +
+                '<button type="button" class="sg-btn sg-sz-btn ' + (ctrl.btnScale > 0.9 && ctrl.btnScale < 1.1 ? 'sg-btn-primary' : '') + '" data-sz="1.0" style="flex:0 0 auto;width:36px;padding:5px 0;font-size:12px">M</button>' +
+                '<button type="button" class="sg-btn sg-sz-btn ' + (ctrl.btnScale >= 1.1 ? 'sg-btn-primary' : '') + '" data-sz="1.18" style="flex:0 0 auto;width:36px;padding:5px 0;font-size:12px">L</button>' +
+              '</div></div>' +
+              '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><span style="min-width:86px">Прозрачность</span>' +
+              '<input id="sgBtnOp" type="range" min="40" max="100" step="5" value="' + opPct + '" style="flex:1;accent-color:#a855f7" />' +
+              '<span id="sgBtnOpLabel" style="min-width:36px;text-align:right">' + opPct + '%</span></div>' +
+              '<div style="display:flex;align-items:center;justify-content:space-between"><span>Виброотклик (Haptics)</span>' +
+              '<button id="sgHapticsToggle" type="button" class="sg-btn sg-btn-primary" style="flex:0 0 auto;width:76px;padding:6px 10px">' + (ctrl.haptics !== false ? 'Вкл' : 'Выкл') + '</button></div>' +
+            '</div>' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+              '<button id="sgExportBackup" type="button" class="sg-btn" style="flex:1;font-size:12px;padding:8px">☁️ Код переноса</button>' +
+              '<button id="sgImportBackup" type="button" class="sg-btn" style="flex:1;font-size:12px;padding:8px">📥 Вставить код</button>' +
+            '</div>' +
+          '</div>',
+          'Готово'
         );
         const tg = modalBody.querySelector('#sgMusicToggle');
         const rg = modalBody.querySelector('#sgMusicVol');
         const lb = modalBody.querySelector('#sgMusicVolLabel');
-        if (tg) {
-          tg.addEventListener('click', () => {
-            toggleMusic();
-            tg.textContent = profile.music.on ? 'Вкл' : 'Выкл';
-          });
-        }
-        if (rg) {
-          rg.addEventListener('input', () => {
-            setMusicVolume(Number(rg.value) / 100);
-            if (lb) lb.textContent = rg.value + '%';
-          });
-        }
+        const trBtn = modalBody.querySelector('#sgTrackNext');
+        const trLbl = modalBody.querySelector('#sgTrackLabel');
+        if (tg) tg.addEventListener('click', () => { toggleMusic(); tg.textContent = profile.music.on ? 'Вкл' : 'Выкл'; });
+        if (rg) rg.addEventListener('input', () => { setMusicVolume(Number(rg.value) / 100); if (lb) lb.textContent = rg.value + '%'; });
+        if (trBtn) trBtn.addEventListener('click', () => {
+          cycleMusicTrack();
+          const tNow = MUSIC_TRACKS[Number(profile.music.track) || 0] || MUSIC_TRACKS[0];
+          if (trLbl) trLbl.textContent = '🎶 ' + tNow.name;
+        });
         const sfxBtn = modalBody.querySelector('#sgSfxToggle');
-        if (sfxBtn) {
-          sfxBtn.addEventListener('click', () => {
-            profile.music.sfx = profile.music.sfx === false;
-            sfxBtn.textContent = profile.music.sfx ? 'Вкл' : 'Выкл';
-            if (profile.music.sfx) playSfx('cup');
+        const sfxRg = modalBody.querySelector('#sgSfxVol');
+        const sfxLb = modalBody.querySelector('#sgSfxVolLabel');
+        if (sfxBtn) sfxBtn.addEventListener('click', () => {
+          profile.music.sfx = profile.music.sfx === false;
+          sfxBtn.textContent = profile.music.sfx ? 'Вкл' : 'Выкл';
+          if (profile.music.sfx) playSfx('cup');
+          saveProgress();
+        });
+        if (sfxRg) sfxRg.addEventListener('input', () => {
+          profile.music.sfxVolume = Math.max(0.1, Math.min(1, Number(sfxRg.value) / 100));
+          if (sfxLb) sfxLb.textContent = sfxRg.value + '%';
+          saveProgress();
+        });
+        modalBody.querySelectorAll('.sg-sz-btn').forEach((b) => {
+          b.addEventListener('click', () => {
+            if (!profile.controls) profile.controls = { btnScale: 1, btnOpacity: 0.92, haptics: true };
+            profile.controls.btnScale = Number(b.getAttribute('data-sz')) || 1;
+            modalBody.querySelectorAll('.sg-sz-btn').forEach((x) => x.classList.toggle('sg-btn-primary', x === b));
+            playSfx('click');
             saveProgress();
           });
-        }
+        });
+        const opRg = modalBody.querySelector('#sgBtnOp');
+        const opLb = modalBody.querySelector('#sgBtnOpLabel');
+        if (opRg) opRg.addEventListener('input', () => {
+          if (!profile.controls) profile.controls = { btnScale: 1, btnOpacity: 0.92, haptics: true };
+          profile.controls.btnOpacity = Math.max(0.4, Math.min(1, Number(opRg.value) / 100));
+          if (opLb) opLb.textContent = opRg.value + '%';
+          saveProgress();
+        });
+        const hapBtn = modalBody.querySelector('#sgHapticsToggle');
+        if (hapBtn) hapBtn.addEventListener('click', () => {
+          if (!profile.controls) profile.controls = { btnScale: 1, btnOpacity: 0.92, haptics: true };
+          profile.controls.haptics = profile.controls.haptics === false;
+          hapBtn.textContent = profile.controls.haptics ? 'Вкл' : 'Выкл';
+          if (profile.controls.haptics) triggerHaptic(22);
+          saveProgress();
+        });
+        const expBtn = modalBody.querySelector('#sgExportBackup');
+        const impBtn = modalBody.querySelector('#sgImportBackup');
+        if (expBtn) expBtn.addEventListener('click', () => {
+          saveProgress();
+          const code = window.SchrebaAuth && window.SchrebaAuth.exportBackupCode ? window.SchrebaAuth.exportBackupCode() : '';
+          if (!code) { showToast('Не удалось создать код'); return; }
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(code).then(() => showToast('☁️ Код переноса скопирован!'), () => prompt('Код переноса:', code));
+          } else {
+            prompt('Скопируйте код переноса прогресса:', code);
+          }
+        });
+        if (impBtn) impBtn.addEventListener('click', () => {
+          const code = prompt('Вставьте код переноса (SCHREBA1:...):');
+          if (!code) return;
+          const res = window.SchrebaAuth && window.SchrebaAuth.importBackupCode ? window.SchrebaAuth.importBackupCode(code) : { ok: false, error: 'Недоступно' };
+          if (res.ok) {
+            loadProgress();
+            showToast('✅ Прогресс успешно восстановлен!');
+            closeModal();
+          } else {
+            showToast(res.error || 'Ошибка кода');
+          }
+        });
       }
 
       let sfxCtx = null;
       function playSfx(kind) {
         if (profile.music.sfx === false) return;
+        const volMul = profile.music.sfxVolume != null ? profile.music.sfxVolume : 0.8;
         try {
           const AC = window.AudioContext || window.webkitAudioContext;
           if (!AC) return;
@@ -7750,8 +8538,9 @@
             osc.type = type || 'sine';
             osc.frequency.setValueAtTime(f1, t0);
             if (f2) osc.frequency.exponentialRampToValueAtTime(f2, t0 + dur);
+            const v = Math.max(0.002, (vol || 0.08) * volMul);
             g.gain.setValueAtTime(0.0001, t0);
-            g.gain.linearRampToValueAtTime(vol || 0.08, t0 + 0.01);
+            g.gain.linearRampToValueAtTime(v, t0 + 0.01);
             g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
             osc.connect(g);
             g.connect(sfxCtx.destination);
@@ -7759,7 +8548,14 @@
             osc.stop(t0 + dur + 0.02);
           };
           if (kind === 'cup') beep(520, 760, 0.09, 'triangle', 0.07);
+          else if (kind === 'click') beep(640, 780, 0.045, 'sine', 0.045);
           else if (kind === 'golden') { beep(660, 880, 0.09, 'sine', 0.08, 0); beep(880, 1320, 0.14, 'triangle', 0.08, 0.06); }
+          else if (kind === 'booster') { beep(523, 784, 0.09, 'triangle', 0.08, 0); beep(784, 1175, 0.12, 'sine', 0.085, 0.07); beep(1175, 1568, 0.15, 'sine', 0.07, 0.14); }
+          else if (kind === 'shieldHit') { beep(380, 620, 0.12, 'sine', 0.08, 0); beep(620, 480, 0.1, 'triangle', 0.06, 0.08); }
+          else if (kind === 'emote') { beep(740, 980, 0.07, 'sine', 0.06, 0); beep(980, 1180, 0.08, 'triangle', 0.05, 0.05); }
+          else if (kind === 'calendar' || kind === 'giftOpen') { beep(587, 880, 0.1, 'triangle', 0.08, 0); beep(880, 1175, 0.12, 'triangle', 0.08, 0.09); beep(1175, 1760, 0.2, 'sine', 0.09, 0.18); }
+          else if (kind === 'revive') { beep(440, 660, 0.12, 'sine', 0.08, 0); beep(660, 880, 0.14, 'triangle', 0.09, 0.1); beep(880, 1320, 0.2, 'sine', 0.09, 0.2); }
+          else if (kind === 'bossHit') { beep(240, 140, 0.08, 'square', 0.06, 0); }
           else if (kind === 'hurt') beep(200, 72, 0.2, 'sawtooth', 0.1);
           else if (kind === 'save') { beep(440, 880, 0.12, 'sine', 0.07); }
           else if (kind === 'skill') { beep(340, 680, 0.13, 'triangle', 0.08); }
@@ -7785,7 +8581,7 @@
           if (n.length >= 3 && n.length <= 16) profile.nick = n;
         }
         if (d.ownedFrames && typeof d.ownedFrames === 'object') {
-          for (const f of FRAMES.concat([RANK_FRAME])) if (d.ownedFrames[f.id] === true) profile.ownedFrames[f.id] = true;
+          for (const f of FRAMES.concat([RANK_FRAME, CALENDAR_FRAME])) if (d.ownedFrames[f.id] === true) profile.ownedFrames[f.id] = true;
         }
         for (const f of FRAMES) {
           if (f.group === 'beta' || (f.price === 0 && !f.premium)) profile.ownedFrames[f.id] = true;
@@ -7811,7 +8607,7 @@
           else profile.selectedSkin = 'original';
         }
         if (typeof d.frame === 'string') {
-          const fr = FRAMES.concat([RANK_FRAME]).find((f) => f.id === d.frame);
+          const fr = FRAMES.concat([RANK_FRAME, CALENDAR_FRAME]).find((f) => f.id === d.frame);
           if (fr && (!fr.premium || hasPremium) && (profile.ownedFrames[fr.id] || fr.price === 0)) {
             profile.frame = fr.id;
           } else {
@@ -7826,8 +8622,28 @@
         if (st && st.premium && !hasPremium) profile.nickStyle = 'plain';
         if (d.music && typeof d.music === 'object') {
           if (typeof d.music.on === 'boolean') profile.music.on = d.music.on;
+          if (typeof d.music.sfx === 'boolean') profile.music.sfx = d.music.sfx;
           const v = Number(d.music.volume);
           if (isFinite(v) && v >= 0 && v <= 1) profile.music.volume = v;
+          const sv = Number(d.music.sfxVolume);
+          if (isFinite(sv) && sv >= 0.1 && sv <= 1) profile.music.sfxVolume = sv;
+          const tr = Math.floor(Number(d.music.track));
+          if (isFinite(tr) && tr >= 0 && tr < 4) profile.music.track = tr;
+        }
+        if (d.controls && typeof d.controls === 'object') {
+          const sc = Number(d.controls.btnScale);
+          if (isFinite(sc) && sc >= 0.75 && sc <= 1.3) profile.controls.btnScale = sc;
+          const op = Number(d.controls.btnOpacity);
+          if (isFinite(op) && op >= 0.4 && op <= 1) profile.controls.btnOpacity = op;
+          if (typeof d.controls.haptics === 'boolean') profile.controls.haptics = d.controls.haptics;
+        }
+        if (typeof d.equippedTitle === 'string') profile.equippedTitle = d.equippedTitle.slice(0, 28);
+        if (typeof d.clanTag === 'string') profile.clanTag = d.clanTag.slice(0, 6);
+        if (d.calendar && typeof d.calendar === 'object') {
+          if (typeof d.calendar.streak === 'number') profile.calendar.streak = Math.max(0, Math.floor(d.calendar.streak));
+          if (typeof d.calendar.totalDays === 'number') profile.calendar.totalDays = Math.max(0, Math.floor(d.calendar.totalDays));
+          if (typeof d.calendar.lastClaimDate === 'string') profile.calendar.lastClaimDate = d.calendar.lastClaimDate;
+          if (Array.isArray(d.calendar.claimedDays)) profile.calendar.claimedDays = d.calendar.claimedDays.filter((x) => typeof x === 'number' && x >= 1 && x <= 30);
         }
       }
 
@@ -7936,9 +8752,11 @@
       function playChord(idx) {
         const c = music.ctx;
         if (!c) return;
+        const tr = MUSIC_TRACKS[Number(profile.music.track) || 0] || MUSIC_TRACKS[0];
+        const chList = tr.chords || CHORDS;
         const now = c.currentTime;
-        const dur = 11;
-        CHORDS[idx % CHORDS.length].forEach((m, i) => {
+        const dur = (tr.tempoMs || 9000) / 1000 + 2;
+        chList[idx % chList.length].forEach((m, i) => {
           const f = midiToFreq(m);
           const layers = [['sine', -3, 0.062], ['triangle', 4, 0.026]];
           for (const [type, det, lvl] of layers) {
@@ -7963,7 +8781,9 @@
         const c = music.ctx;
         if (!c) return;
         const now = c.currentTime;
-        const m = BELL_NOTES[Math.floor(Math.random() * BELL_NOTES.length)];
+        const tr = MUSIC_TRACKS[Number(profile.music.track) || 0] || MUSIC_TRACKS[0];
+        const bList = tr.bells || BELL_NOTES;
+        const m = bList[Math.floor(Math.random() * bList.length)];
         const f = midiToFreq(m);
         for (const [mul, lvl] of [[1, 0.05], [2.01, 0.012]]) {
           const o = c.createOscillator();
@@ -7982,8 +8802,9 @@
 
       function chordLoop() {
         if (!music.running) return;
+        const tr = MUSIC_TRACKS[Number(profile.music.track) || 0] || MUSIC_TRACKS[0];
         playChord(music.chordIdx++);
-        music.chordTimer = setTimeout(chordLoop, 9000);
+        music.chordTimer = setTimeout(chordLoop, tr.tempoMs || 9000);
       }
 
       function bellLoop() {
@@ -8094,6 +8915,7 @@
       ];
 
       const RANK_FRAME = { id: 'rank', name: 'Грандмастер', price: 0 };
+      const CALENDAR_FRAME = { id: 'calendar_gold', name: 'Корона Ветерана (30 дней)', price: 0 };
       function allFrames() {
         return profile.ownedFrames.rank ? FRAMES.concat([RANK_FRAME]) : FRAMES;
       }
@@ -8136,7 +8958,12 @@
         return n;
       }
 
+      function displayNickWithClan() {
+        return (profile.clanTag ? '[' + profile.clanTag + '] ' : '') + profile.nick;
+      }
+
       function statusText() {
+        if (profile.equippedTitle) return '✦ ' + profile.equippedTitle;
         if (profile.ranked.title) return 'Легенда';
         return hasPremium ? 'Premium' : 'Базовый';
       }
@@ -9929,12 +10756,13 @@
       ];
 
       function getBossSkillBoxes() {
-        const btnW = 66;
-        const btnH = 54;
-        const gap = 8;
+        const sc = (profile.controls && profile.controls.btnScale) || 1.0;
+        const btnW = Math.round(66 * sc);
+        const btnH = Math.round(54 * sc);
+        const gap = Math.max(6, Math.round(8 * sc));
         const totalW = btnW * 4 + gap * 3;
-        const x0 = sceneW - 18 - totalW;
-        const y0 = sceneH - 14 - btnH;
+        const x0 = Math.max(242, sceneW - 18 - safeR - totalW);
+        const y0 = sceneH - 14 - safeB - btnH;
         return BOSS_ACTIVE_SKILLS.map((sk, i) => ({
           id: 'bossSkill_' + i,
           idx: i,
@@ -10819,12 +11647,14 @@
         drawHpBar(20, sceneH - 30, 210, 14, P.hp, P.maxHp, P.shield, ['#22c55e', '#86efac']);
         ctx.restore();
 
-        // 4 кнопки активных навыков внизу справа
+        // 4 кнопки активных навыков внизу справа (с учётом настроек #20)
+        const ctrlOp = (profile.controls && profile.controls.btnOpacity != null) ? profile.controls.btnOpacity : 0.92;
         for (const b of getBossSkillBoxes()) {
           const cd = F.cd[b.idx];
           const ready = cd <= 0;
           const hv = hoveredId === b.id;
           ctx.save();
+          ctx.globalAlpha = ctrlOp;
           roundRectPath(b.x, b.y, b.w, b.h, 12);
           ctx.fillStyle = ready ? (hv ? b.sk.color : b.sk.bg) : 'rgba(20, 10, 36, 0.82)';
           ctx.fill();
@@ -10979,20 +11809,28 @@
         { name: '🛡️ Щит+Хил', key: '4', cd: 6.8, dmg: 0, color: '#22c55e', bg: 'rgba(21, 128, 61, 0.78)' }
       ];
 
+      const QUICK_EMOTES = ['😎', '🔥', '☕', '💀', 'GG', '🎄'];
       const onlineDuel = {
         active: false,
+        mode: 'duel2d', // duel2d | coop2d | duet2v2
+        mutators: { lowGrav: false, doubleSpeed: false, lasersOnly: false, oneHp: false },
         role: 'host',
         code: '',
         isPublic: true,
         pid: '',
+        mySlot: 0,
+        myTeam: 0,
         phase: 'lobby', // lobby | fight | over
         statusText: 'Подключение…',
         pingMs: 0,
         myX: 500,
+        myVx: 0,
         targetX: 500,
         myHp: 1000,
         myMaxHp: 1000,
         myShield: 0,
+        myDown: false,
+        reviveProg: 0,
         cd: [0, 0, 0, 0],
         oppConnected: false,
         oppPid: '',
@@ -11003,10 +11841,24 @@
         oppHp: 1000,
         oppMaxHp: 1000,
         oppShield: 0,
+        oppDown: false,
+        peers: {}, // pid -> { pid, nick, slot, team, x, targetX, hp, maxHp, sh, skin, down, emote, emoteT }
+        bossHp: 2400,
+        bossMaxHp: 2400,
+        bossX: 500,
+        bossPhase: 1,
+        bossAtkT: 1.4,
+        bossFlash: 0,
+        teamDmg: 0,
         myShots: [],
         oppShots: [],
         popups: [],
         pendingEvents: [],
+        emoteMenuOpen: false,
+        myEmote: '',
+        myEmoteT: 0,
+        oppEmote: '',
+        oppEmoteT: 0,
         syncTimer: 0,
         syncInFlight: false,
         won: false,
@@ -11016,13 +11868,15 @@
       };
 
       function getOnlineDuelSkillBoxes() {
+        const sc = (profile.controls && profile.controls.btnScale) || 1.0;
         const n = ONLINE_DUEL_SKILLS.length;
-        const w = Math.min(132, Math.floor((sceneW - 80) / n) - 8);
-        const h = 48;
-        const gap = 10;
+        const maxW = Math.floor((sceneW - 80 - safeL - safeR) / n) - 8;
+        const w = Math.min(maxW, Math.round(124 * sc));
+        const h = Math.round(46 * sc);
+        const gap = Math.max(6, Math.round(9 * sc));
         const total = n * w + (n - 1) * gap;
         const x0 = sceneW * 0.5 - total * 0.5;
-        const y = sceneH - 58;
+        const y = sceneH - h - 10 - safeB;
         const arr = [];
         for (let i = 0; i < n; i++) {
           arr.push({ id: 'odSkill_' + i, idx: i, sk: ONLINE_DUEL_SKILLS[i], x: x0 + i * (w + gap), y, w, h, cursor: 'pointer' });
@@ -11030,70 +11884,130 @@
         return arr;
       }
 
+      function getOnlineEmoteBoxes() {
+        const D = onlineDuel;
+        const arr = [{ id: 'odEmoteToggle', x: sceneW - 52 - safeR, y: 58, w: 36, h: 32, cursor: 'pointer' }];
+        if (D.emoteMenuOpen) {
+          QUICK_EMOTES.forEach((em, i) => {
+            arr.push({ id: 'odEmote_' + i, em, x: sceneW - 52 - safeR - (i + 1) * 40, y: 58, w: 36, h: 32, cursor: 'pointer' });
+          });
+        }
+        return arr;
+      }
+
       function isOnlineDuelSkillPoint(x, y) {
+        if (x < 120 && y < 58) return true;
+        for (const b of getOnlineEmoteBoxes()) {
+          if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return true;
+        }
         for (const b of getOnlineDuelSkillBoxes()) {
           if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return true;
         }
         return false;
       }
 
+      function mutatorSummary(m) {
+        if (!m) return '';
+        const tags = [];
+        if (m.lowGrav) tags.push('🪶 Гравитация');
+        if (m.doubleSpeed) tags.push('⚡ ×2');
+        if (m.lasersOnly) tags.push('🔫 Лазеры');
+        if (m.oneHp) tags.push('💀 1 HP');
+        return tags.join(' · ');
+      }
+
       function resetOnlineDuelFightState() {
         const D = onlineDuel;
-        D.myX = sceneW * 0.5;
-        D.targetX = sceneW * 0.5;
-        D.myHp = 1000;
-        D.myMaxHp = 1000;
+        const hpCap = D.mutators && D.mutators.oneHp ? 1 : (D.mode === 'coop2d' ? 400 : 1000);
+        D.myX = D.mode === 'coop2d' ? sceneW * (D.role === 'host' ? 0.36 : 0.64) : sceneW * 0.5;
+        D.myVx = 0;
+        D.targetX = D.myX;
+        D.myHp = hpCap;
+        D.myMaxHp = hpCap;
         D.myShield = 0;
+        D.myDown = false;
+        D.reviveProg = 0;
         D.cd = [0, 0, 0, 0];
-        D.oppX = sceneW * 0.5;
-        D.oppTargetX = sceneW * 0.5;
-        D.oppHp = 1000;
-        D.oppMaxHp = 1000;
+        D.oppX = sceneW * (D.mode === 'coop2d' ? (D.role === 'host' ? 0.64 : 0.36) : 0.5);
+        D.oppTargetX = D.oppX;
+        D.oppHp = hpCap;
+        D.oppMaxHp = hpCap;
         D.oppShield = 0;
+        D.oppDown = false;
+        D.bossHp = D.mutators && D.mutators.oneHp ? 450 : 2400;
+        D.bossMaxHp = D.bossHp;
+        D.bossX = sceneW * 0.5;
+        D.bossPhase = 1;
+        D.bossAtkT = 1.4;
+        D.bossFlash = 0;
+        D.teamDmg = 0;
         D.myShots = [];
         D.oppShots = [];
         D.popups = [];
+        D.emoteMenuOpen = false;
         D.won = false;
         D.rewardGiven = false;
         D.hitFlash = 0;
         D.oppFlash = 0;
       }
 
-      function spawnOnlineShot(list, normX, kind, isEnemy) {
+      function spawnOnlineShot(list, normX, kind, isEnemy, extraVyMul) {
+        const D = onlineDuel;
+        const m = D.mutators || {};
+        const spdMul = (m.doubleSpeed ? 1.55 : 1) * (extraVyMul || 1);
+        const effKind = m.lasersOnly ? 2 : kind;
         const sx = Math.max(40, Math.min(sceneW - 40, normX * sceneW));
         const sy = isEnemy ? 124 : 382;
         const dir = isEnemy ? 1 : -1;
-        if (kind === 1) {
+        if (effKind === 1) {
           for (let a = -1; a <= 1; a++) {
-            list.push({ x: sx, y: sy, vx: a * 115, vy: dir * 420, r: 10, dmg: 55, kind: 1, color: '#fb923c' });
+            list.push({ x: sx, y: sy, vx: a * 115 * spdMul, vy: dir * 420 * spdMul, r: 10, dmg: 55, kind: 1, color: '#fb923c' });
           }
-        } else if (kind === 2) {
-          list.push({ x: sx, y: sy, vx: 0, vy: dir * 640, r: 14, dmg: 175, kind: 2, color: '#38bdf8' });
+        } else if (effKind === 2) {
+          list.push({ x: sx, y: sy, vx: 0, vy: dir * 640 * spdMul, r: 14, dmg: 175, kind: 2, color: '#38bdf8' });
         } else {
-          list.push({ x: sx, y: sy, vx: 0, vy: dir * 490, r: 11, dmg: 95, kind: 0, color: '#c084fc' });
+          list.push({ x: sx, y: sy, vx: 0, vy: dir * 490 * spdMul, r: 11, dmg: 95, kind: 0, color: '#c084fc' });
         }
+      }
+
+      function sendOnlineEmote(em) {
+        const D = onlineDuel;
+        if (!D.active) return;
+        D.myEmote = em;
+        D.myEmoteT = 2.6;
+        D.emoteMenuOpen = false;
+        D.pendingEvents.push({ type: 'emote', emote: em });
+        progress.stats.emotesSent = (progress.stats.emotesSent || 0) + 1;
+        playSfx('emote');
+        triggerHaptic(12);
+        syncOnlineDuelNow();
       }
 
       function castOnlineDuelSkill(idx) {
         const D = onlineDuel;
-        if (!D.active || D.phase !== 'fight') return;
+        if (!D.active || D.phase !== 'fight' || D.myDown) return;
         const sk = ONLINE_DUEL_SKILLS[idx];
         if (!sk || D.cd[idx] > 0) return;
-        D.cd[idx] = sk.cd;
+        const m = D.mutators || {};
+        const cdMul = m.doubleSpeed ? 0.6 : (m.lasersOnly && idx !== 3 ? 0.5 : 1);
+        D.cd[idx] = sk.cd * cdMul;
         const normX = Math.max(0.05, Math.min(0.95, D.myX / Math.max(1, sceneW)));
         if (idx === 3) {
           D.myShield = 2.2;
-          D.myHp = Math.min(D.myMaxHp, D.myHp + 110);
-          D.popups.push({ x: D.myX, y: 370, text: '+110 HP 🛡️', color: '#4ade80', life: 0.9 });
+          D.myHp = Math.min(D.myMaxHp, D.myHp + (m.oneHp ? 0 : 110));
+          D.popups.push({ x: D.myX, y: 370, text: m.oneHp ? '🛡️ Щит!' : '+110 HP 🛡️', color: '#4ade80', life: 0.9 });
           D.pendingEvents.push({ type: 'shield', hp: D.myHp });
+          playSfx('shield');
         } else {
           spawnOnlineShot(D.myShots, normX, idx, false);
           D.pendingEvents.push({ type: 'shot', x: Number(normX.toFixed(3)), kind: idx });
+          playSfx((m.lasersOnly || idx === 2) ? 'laser' : 'skill');
         }
+        triggerHaptic(14);
         syncOnlineDuelNow();
       }
 
-      async function startOnlineDuel2D(role, code, nick, isPublic) {
+      async function startOnlineDuel2D(role, code, nick, isPublic, modeArg, mutatorsArg) {
         const D = onlineDuel;
         bossFight.active = false;
         duel.active = false;
@@ -11107,10 +12021,14 @@
         closeRoomsModal();
 
         D.active = true;
+        D.mode = (modeArg === 'coop2d' || modeArg === 'duet2v2') ? modeArg : 'duel2d';
+        D.mutators = mutatorsArg ? Object.assign({ lowGrav: false, doubleSpeed: false, lasersOnly: false, oneHp: false }, mutatorsArg) : { lowGrav: false, doubleSpeed: false, lasersOnly: false, oneHp: false };
         D.role = role === 'join' ? 'join' : 'host';
         D.code = String(code || '').replace(/\D/g, '').slice(0, 4) || String(1000 + Math.floor(Math.random() * 9000));
         D.isPublic = Boolean(isPublic);
         D.pid = 'od_' + Math.random().toString(36).slice(2, 10);
+        D.mySlot = D.role === 'host' ? 0 : 1;
+        D.myTeam = D.mySlot % 2;
         D.phase = 'lobby';
         D.statusText = D.role === 'host' ? 'Создание комнаты #' + D.code + '…' : 'Вход в комнату #' + D.code + '…';
         D.pingMs = 0;
@@ -11118,17 +12036,21 @@
         D.oppPid = '';
         D.oppNick = 'Ожидание…';
         D.oppSkin = 'original';
+        D.peers = {};
         D.pendingEvents = [];
         D.syncTimer = 0;
         D.syncInFlight = false;
+        D.myEmote = ''; D.myEmoteT = 0;
+        D.oppEmote = ''; D.oppEmoteT = 0;
         resetOnlineDuelFightState();
 
+        const u = window.SchrebaAuth && window.SchrebaAuth.getCurrentUser();
         const apiBase = typeof ROOMS_API_BASE === 'string' ? ROOMS_API_BASE : 'https://schreba-game-m27u.onrender.com';
         try {
           const ep = D.role === 'host' ? '/api/room/create' : '/api/room/join';
           const body = D.role === 'host'
-            ? { code: D.code, pid: D.pid, nick: nick || profile.nick || 'Хост', mode: 'duel2d', isPublic: D.isPublic }
-            : { code: D.code, pid: D.pid, nick: nick || profile.nick || 'Игрок' };
+            ? { code: D.code, pid: D.pid, uid: u && u.uid ? u.uid : null, nick: nick || profile.nick || 'Хост', mode: D.mode, isPublic: D.isPublic, mutators: D.mutators }
+            : { code: D.code, pid: D.pid, uid: u && u.uid ? u.uid : null, nick: nick || profile.nick || 'Игрок' };
           const t0 = performance.now();
           const res = await fetch(apiBase + ep, {
             method: 'POST',
@@ -11143,8 +12065,14 @@
             return;
           }
           if (data.pid) D.pid = data.pid;
+          if (typeof data.slot === 'number') { D.mySlot = data.slot; D.myTeam = data.slot % 2; }
+          if (data.room) {
+            if (data.room.mode) D.mode = data.room.mode;
+            if (data.room.mutators) D.mutators = data.room.mutators;
+          }
+          resetOnlineDuelFightState();
           D.statusText = D.role === 'host'
-            ? 'Комната #' + D.code + ' открыта — ждём соперника…'
+            ? 'Комната #' + D.code + ' открыта — ждём игроков…'
             : 'Подключено к #' + D.code + ' — ждём старта хоста…';
           if (data.room && data.room.started) {
             D.phase = 'fight';
@@ -11166,7 +12094,7 @@
           await fetch(apiBase + '/api/room/start', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ code: D.code, pid: D.pid, mode: 'duel2d' })
+            body: JSON.stringify({ code: D.code, pid: D.pid, mode: D.mode })
           });
         } catch (_) {}
         syncOnlineDuelNow();
@@ -11192,49 +12120,78 @@
                 x: Number(normX.toFixed(3)),
                 hp: Math.round(D.myHp),
                 sh: D.myShield > 0 ? 1 : 0,
-                skin: profile.selectedSkin || 'original'
+                down: D.myDown ? 1 : 0,
+                skin: profile.selectedSkin || 'original',
+                team: D.myTeam,
+                bossHp: (D.mode === 'coop2d' && D.role === 'host') ? Math.round(D.bossHp) : undefined,
+                bossX: (D.mode === 'coop2d' && D.role === 'host') ? Number((D.bossX / Math.max(1, sceneW)).toFixed(3)) : undefined,
+                teamDmg: (D.mode === 'coop2d' && D.role === 'host') ? Math.round(D.teamDmg) : undefined
               },
               events: evs
             })
           });
           D.pingMs = Math.round(performance.now() - t0);
           if (res.status === 404 && D.role === 'host') {
-            // Re-register host room if Render restarted
             await fetch(apiBase + '/api/room/create', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ code: D.code, pid: D.pid, nick: profile.nick || 'Хост', mode: 'duel2d', isPublic: D.isPublic })
+              body: JSON.stringify({ code: D.code, pid: D.pid, nick: profile.nick || 'Хост', mode: D.mode, isPublic: D.isPublic, mutators: D.mutators })
             });
             return;
           }
           const data = await res.json();
           if (!data || !data.ok) return;
 
-          if (data.room && Array.isArray(data.room.players)) {
-            const other = data.room.players.find((p) => p.pid !== D.pid);
-            if (other) {
-              D.oppConnected = true;
-              D.oppPid = other.pid;
-              D.oppNick = other.nick || 'Соперник';
-              if (D.phase === 'lobby') {
-                D.statusText = D.role === 'host'
-                  ? 'Соперник ' + D.oppNick + ' вошёл! Нажмите «Начать бой!»'
-                  : 'В лобби с ' + D.oppNick + ' — ждём старта…';
+          if (data.room) {
+            if (data.room.mutators) D.mutators = data.room.mutators;
+            if (Array.isArray(data.room.players)) {
+              const others = data.room.players.filter((p) => p.pid !== D.pid);
+              if (others.length) {
+                D.oppConnected = true;
+                D.oppPid = others[0].pid;
+                D.oppNick = others.map((o) => o.nick).join(', ');
+                if (D.phase === 'lobby') {
+                  D.statusText = D.role === 'host'
+                    ? 'Игроков в лобби: ' + data.room.players.length + '/' + data.room.maxPlayers + ' — можно начинать!'
+                    : 'В лобби (' + data.room.players.length + '/' + data.room.maxPlayers + ') — ждём старта…';
+                }
+              } else {
+                D.oppConnected = false;
+                if (D.phase === 'lobby') {
+                  D.statusText = 'Комната #' + D.code + ' — ожидание игроков…';
+                }
               }
-            } else {
-              D.oppConnected = false;
-              if (D.phase === 'lobby') {
-                D.statusText = 'Комната #' + D.code + ' — ожидание соперника…';
+              if (data.room.started && D.phase === 'lobby') {
+                resetOnlineDuelFightState();
+                D.phase = 'fight';
               }
-            }
-            if (data.room.started && D.phase === 'lobby') {
-              resetOnlineDuelFightState();
-              D.phase = 'fight';
             }
           }
 
           if (data.peerStates) {
             const peers = Object.values(data.peerStates);
+            const seenPids = new Set();
+            for (const p of peers) {
+              seenPids.add(p.pid);
+              const existing = D.peers[p.pid] || { x: sceneW * 0.5, emote: '', emoteT: 0 };
+              existing.pid = p.pid;
+              existing.nick = p.nick || 'Игрок';
+              existing.slot = typeof p.slot === 'number' ? p.slot : 1;
+              existing.team = typeof p.team === 'number' ? p.team : (existing.slot % 2);
+              existing.targetX = Math.max(46, Math.min(sceneW - 46, (typeof p.x === 'number' ? p.x : 0.5) * sceneW));
+              existing.hp = typeof p.hp === 'number' ? Math.max(0, Math.min(D.oppMaxHp, p.hp)) : D.oppMaxHp;
+              existing.sh = p.sh ? 0.4 : 0;
+              existing.down = Boolean(p.down);
+              existing.skin = p.skin || 'original';
+              D.peers[p.pid] = existing;
+              if (D.mode === 'coop2d' && D.role !== 'host' && typeof p.bossHp === 'number') {
+                D.bossHp = Math.max(0, p.bossHp);
+                if (typeof p.bossX === 'number') D.bossX = p.bossX * sceneW;
+                if (typeof p.teamDmg === 'number') D.teamDmg = p.teamDmg;
+                if (D.phase === 'fight' && D.bossHp <= 0) finishOnlineDuel(true);
+              }
+            }
+            for (const k of Object.keys(D.peers)) { if (!seenPids.has(k)) delete D.peers[k]; }
             if (peers.length) {
               const p = peers[0];
               D.oppConnected = true;
@@ -11242,9 +12199,13 @@
               if (typeof p.x === 'number') D.oppTargetX = Math.max(46, Math.min(sceneW - 46, p.x * sceneW));
               if (typeof p.hp === 'number') D.oppHp = Math.max(0, Math.min(D.oppMaxHp, p.hp));
               D.oppShield = p.sh ? 0.4 : 0;
+              D.oppDown = Boolean(p.down);
               if (p.skin) D.oppSkin = p.skin;
-              if (D.phase === 'fight' && D.oppHp <= 0) {
+              if (D.phase === 'fight' && D.mode === 'duel2d' && D.oppHp <= 0) {
                 finishOnlineDuel(true);
+              } else if (D.phase === 'fight' && D.mode === 'duet2v2') {
+                const enemies = Object.values(D.peers).filter((pp) => pp.team !== D.myTeam);
+                if (enemies.length > 0 && enemies.every((e) => e.hp <= 0)) finishOnlineDuel(true);
               }
             }
           }
@@ -11252,8 +12213,39 @@
           if (Array.isArray(data.peerEvents)) {
             for (const ev of data.peerEvents) {
               if (!ev) continue;
+              const fromPeer = ev.fromPid && D.peers[ev.fromPid];
               if (ev.type === 'shot' && D.phase === 'fight') {
-                spawnOnlineShot(D.oppShots, typeof ev.x === 'number' ? ev.x : 0.5, ev.kind || 0, true);
+                if (D.mode === 'coop2d') {
+                  spawnOnlineShot(D.myShots, typeof ev.x === 'number' ? ev.x : 0.5, ev.kind || 0, false);
+                } else {
+                  const isEnemyShot = D.mode === 'duet2v2' ? (!fromPeer || fromPeer.team !== D.myTeam) : true;
+                  spawnOnlineShot(isEnemyShot ? D.oppShots : D.myShots, typeof ev.x === 'number' ? ev.x : 0.5, ev.kind || 0, isEnemyShot);
+                }
+              } else if (ev.type === 'bossVolley' && D.phase === 'fight' && D.mode === 'coop2d') {
+                const bx = (typeof ev.x === 'number' ? ev.x : 0.5) * sceneW;
+                const cnt = ev.count || 3;
+                for (let k = 0; k < cnt; k++) {
+                  const ang = ((k - (cnt - 1) * 0.5) * 0.24);
+                  D.oppShots.push({ x: bx, y: 122, vx: Math.sin(ang) * 260, vy: Math.cos(ang) * 320, r: ev.bomb ? 16 : 10, dmg: ev.bomb ? 65 : 34, kind: 1, color: ev.bomb ? '#ef4444' : '#fb923c' });
+                }
+              } else if (ev.type === 'bossDmg' && D.phase === 'fight' && D.mode === 'coop2d' && D.role === 'host') {
+                const dmg = Math.max(0, Math.min(300, Number(ev.dmg) || 0));
+                D.bossHp = Math.max(0, D.bossHp - dmg);
+                D.teamDmg += dmg;
+                D.bossFlash = 0.16;
+                if (D.bossHp <= 0) finishOnlineDuel(true);
+              } else if (ev.type === 'revive' && D.mode === 'coop2d' && D.myDown) {
+                D.myDown = false;
+                D.myHp = Math.max(1, Math.round(D.myMaxHp * 0.55));
+                D.myShield = 2.0;
+                D.popups.push({ x: D.myX, y: 360, text: '💚 Напарник воскресил!', color: '#4ade80', life: 1.4 });
+                playSfx('revive');
+                triggerHaptic([20, 30, 20]);
+              } else if (ev.type === 'emote' && ev.emote) {
+                D.oppEmote = String(ev.emote).slice(0, 6);
+                D.oppEmoteT = 2.6;
+                if (fromPeer) { fromPeer.emote = D.oppEmote; fromPeer.emoteT = 2.6; }
+                playSfx('emote');
               } else if (ev.type === 'rematch') {
                 resetOnlineDuelFightState();
                 D.phase = 'fight';
@@ -11277,10 +12269,20 @@
         D.won = Boolean(won);
         if (!D.rewardGiven) {
           D.rewardGiven = true;
-          const reward = D.won ? 500 : 150;
+          const reward = D.mode === 'coop2d' ? (D.won ? 900 : 200) : (D.won ? 500 : 150);
           playerCoins += reward;
+          if (D.won) {
+            if (D.mode === 'coop2d') progress.stats.coopBossWins = (progress.stats.coopBossWins || 0) + 1;
+            else progress.stats.onlineWins = (progress.stats.onlineWins || 0) + 1;
+            playSfx('win');
+            triggerHaptic([20, 40, 30]);
+          } else {
+            playSfx('lose');
+          }
+          checkAchievements();
           saveProgress();
-          showToast(D.won ? 'Победа 1 на 1! +' + reward + ' монет' : 'Бой окончен! +' + reward + ' монет');
+          const ttl = D.mode === 'coop2d' ? (D.won ? 'Кооп-босс повержен!' : 'Босс победил') : (D.mode === 'duet2v2' ? (D.won ? 'Победа 2 на 2!' : 'Поражение 2 на 2') : (D.won ? 'Победа 1 на 1!' : 'Бой окончен!'));
+          showToast(ttl + ' +' + reward + ' монет');
         }
       }
 
@@ -11288,50 +12290,140 @@
         const D = onlineDuel;
         if (!D.active) return;
 
-        // Smooth keyboard & touch movement
-        const speed = 520;
+        const m = D.mutators || {};
+        const speed = m.doubleSpeed ? 840 : 520;
+        if (D.myEmoteT > 0) D.myEmoteT = Math.max(0, D.myEmoteT - dt);
+        if (D.oppEmoteT > 0) D.oppEmoteT = Math.max(0, D.oppEmoteT - dt);
+        for (const p of Object.values(D.peers)) {
+          if (p.emoteT > 0) p.emoteT = Math.max(0, p.emoteT - dt);
+          if (typeof p.targetX === 'number') p.x += (p.targetX - p.x) * Math.min(1, dt * 12);
+        }
+
         if (D.phase === 'fight') {
-          if (keysPressed.left) D.targetX -= speed * dt;
-          if (keysPressed.right) D.targetX += speed * dt;
-          D.targetX = Math.max(48, Math.min(sceneW - 48, D.targetX));
-          D.myX += (D.targetX - D.myX) * Math.min(1, dt * 16);
+          if (!D.myDown) {
+            if (keysPressed.left) D.targetX -= speed * dt;
+            if (keysPressed.right) D.targetX += speed * dt;
+            D.targetX = Math.max(48, Math.min(sceneW - 48, D.targetX));
+            if (m.lowGrav) {
+              D.myVx += (D.targetX - D.myX) * 14 * dt;
+              D.myVx *= Math.pow(0.22, dt);
+              D.myX = Math.max(48, Math.min(sceneW - 48, D.myX + D.myVx * dt));
+            } else {
+              D.myX += (D.targetX - D.myX) * Math.min(1, dt * 16);
+            }
+          }
           D.oppX += (D.oppTargetX - D.oppX) * Math.min(1, dt * 12);
 
           if (D.myShield > 0) D.myShield = Math.max(0, D.myShield - dt);
           if (D.oppShield > 0) D.oppShield = Math.max(0, D.oppShield - dt);
           if (D.hitFlash > 0) D.hitFlash = Math.max(0, D.hitFlash - dt);
           if (D.oppFlash > 0) D.oppFlash = Math.max(0, D.oppFlash - dt);
+          if (D.bossFlash > 0) D.bossFlash = Math.max(0, D.bossFlash - dt);
           for (let i = 0; i < D.cd.length; i++) {
             if (D.cd[i] > 0) D.cd[i] = Math.max(0, D.cd[i] - dt);
           }
 
-          // Update my shots flying UP toward opponent
+          // Coop 2D Boss AI (host authoritative) + partner revive (#3)
+          if (D.mode === 'coop2d') {
+            D.bossPhase = D.bossHp < D.bossMaxHp * 0.35 ? 3 : (D.bossHp < D.bossMaxHp * 0.7 ? 2 : 1);
+            if (D.role === 'host') {
+              D.bossX = sceneW * 0.5 + Math.sin(time * (0.9 + D.bossPhase * 0.35)) * Math.min(260, sceneW * 0.32);
+              D.bossAtkT -= dt * (m.doubleSpeed ? 1.4 : 1);
+              if (D.bossAtkT <= 0) {
+                const cnt = D.bossPhase === 3 ? 5 : (D.bossPhase === 2 ? 4 : 3);
+                const bomb = D.bossPhase >= 2 && Math.random() < 0.35;
+                for (let k = 0; k < cnt; k++) {
+                  const ang = ((k - (cnt - 1) * 0.5) * 0.24);
+                  D.oppShots.push({ x: D.bossX, y: 122, vx: Math.sin(ang) * 260, vy: Math.cos(ang) * 320, r: bomb ? 16 : 10, dmg: bomb ? 65 : 34, kind: 1, color: bomb ? '#ef4444' : '#fb923c' });
+                }
+                D.pendingEvents.push({ type: 'bossVolley', x: Number((D.bossX / Math.max(1, sceneW)).toFixed(3)), count: cnt, bomb });
+                D.bossAtkT = Math.max(0.75, 1.85 - D.bossPhase * 0.32);
+              }
+            }
+            // Revive knocked-out partner by flying close for 2.5s!
+            if (!D.myDown && D.oppConnected && D.oppDown) {
+              if (Math.abs(D.myX - D.oppX) < 76) {
+                D.reviveProg = Math.min(2.5, D.reviveProg + dt);
+                if (D.reviveProg >= 2.5) {
+                  D.reviveProg = 0;
+                  D.oppDown = false;
+                  D.pendingEvents.push({ type: 'revive' });
+                  D.popups.push({ x: D.oppX, y: 360, text: '💚 Воскресил напарника!', color: '#4ade80', life: 1.3 });
+                  playSfx('revive');
+                  syncOnlineDuelNow();
+                }
+              } else {
+                D.reviveProg = Math.max(0, D.reviveProg - dt * 1.4);
+              }
+            } else {
+              D.reviveProg = 0;
+            }
+            if (D.myDown && (!D.oppConnected || D.oppDown)) {
+              finishOnlineDuel(false);
+            }
+          }
+
+          // Update my shots flying UP
           for (let i = D.myShots.length - 1; i >= 0; i--) {
             const s = D.myShots[i];
+            if (m.lowGrav) s.vy += 120 * dt;
             s.x += s.vx * dt;
             s.y += s.vy * dt;
-            if (Math.hypot(s.x - D.oppX, s.y - 104) < 38 + s.r) {
-              D.oppFlash = 0.22;
-              D.popups.push({ x: D.oppX, y: 120, text: '-' + s.dmg, color: '#fde047', life: 0.7 });
-              D.myShots.splice(i, 1);
-              continue;
+            if (D.mode === 'coop2d') {
+              if (Math.hypot(s.x - D.bossX, s.y - 108) < 54 + s.r) {
+                D.bossFlash = 0.16;
+                D.teamDmg += s.dmg;
+                if (D.role === 'host') {
+                  D.bossHp = Math.max(0, D.bossHp - s.dmg);
+                  if (D.bossHp <= 0) finishOnlineDuel(true);
+                } else {
+                  D.pendingEvents.push({ type: 'bossDmg', dmg: s.dmg });
+                }
+                D.popups.push({ x: D.bossX + (Math.random() - 0.5) * 30, y: 120, text: '-' + s.dmg, color: '#fde047', life: 0.7 });
+                playSfx('bossHit');
+                D.myShots.splice(i, 1);
+                continue;
+              }
+            } else {
+              const enemies = D.mode === 'duet2v2'
+                ? Object.values(D.peers).filter((pp) => pp.team !== D.myTeam && pp.hp > 0)
+                : [{ x: D.oppX }];
+              let hit = false;
+              for (const en of enemies) {
+                if (Math.hypot(s.x - en.x, s.y - 104) < 38 + s.r) {
+                  D.oppFlash = 0.22;
+                  D.popups.push({ x: en.x, y: 120, text: '-' + s.dmg, color: '#fde047', life: 0.7 });
+                  playSfx('hit');
+                  hit = true;
+                  break;
+                }
+              }
+              if (hit) { D.myShots.splice(i, 1); continue; }
             }
             if (s.y < -30 || s.x < -30 || s.x > sceneW + 30) D.myShots.splice(i, 1);
           }
 
-          // Update opponent shots flying DOWN toward me (authoritative local dodge!)
+          // Update enemy shots flying DOWN toward me
           for (let i = D.oppShots.length - 1; i >= 0; i--) {
             const s = D.oppShots[i];
+            if (m.lowGrav) s.vy = Math.max(120, s.vy - 90 * dt);
             s.x += s.vx * dt;
             s.y += s.vy * dt;
-            if (Math.hypot(s.x - D.myX, s.y - 404) < 34 + s.r) {
+            if (!D.myDown && Math.hypot(s.x - D.myX, s.y - 404) < 34 + s.r) {
               const dmg = D.myShield > 0 ? Math.round(s.dmg * 0.25) : s.dmg;
               D.myHp = Math.max(0, D.myHp - dmg);
               D.hitFlash = 0.25;
+              playSfx('hurt');
+              triggerHaptic(22);
               D.popups.push({ x: D.myX, y: 376, text: '-' + dmg + (D.myShield > 0 ? ' 🛡️' : ''), color: '#fb7185', life: 0.75 });
               D.oppShots.splice(i, 1);
               if (D.myHp <= 0) {
-                finishOnlineDuel(false);
+                if (D.mode === 'coop2d' && D.oppConnected && !D.oppDown) {
+                  D.myDown = true;
+                  D.popups.push({ x: D.myX, y: 350, text: '💀 Нокаут! Жди напарника!', color: '#fca5a5', life: 1.8 });
+                } else {
+                  finishOnlineDuel(false);
+                }
               }
               syncOnlineDuelNow();
               continue;
@@ -11385,79 +12477,160 @@
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.fillStyle = '#ffffff';
-          ctx.font = '900 24px "Montserrat", sans-serif';
-          ctx.fillText('⚔️ 1 НА 1 ОНЛАЙН (2D)', cx, 126);
+          ctx.font = '900 22px "Montserrat", sans-serif';
+          const lobbyHeading = D.mode === 'coop2d' ? '🤝 КООП БОСС 2D (2 ИГРОКА)' : (D.mode === 'duet2v2' ? '👥 ДУЭТ 2 НА 2 (2D)' : '⚔️ 1 НА 1 ОНЛАЙН (2D)');
+          ctx.fillText(lobbyHeading, cx, 122);
 
           ctx.fillStyle = '#fde047';
-          ctx.font = '900 32px "Montserrat", sans-serif';
-          ctx.fillText('#' + D.code, cx, 174);
+          ctx.font = '900 30px "Montserrat", sans-serif';
+          ctx.fillText('#' + D.code, cx, 166);
+
+          const mSum = mutatorSummary(D.mutators);
+          if (mSum) {
+            ctx.fillStyle = '#38bdf8';
+            ctx.font = '800 11.5px "Inter", sans-serif';
+            ctx.fillText('⚡ ' + mSum, cx, 196);
+          }
 
           ctx.fillStyle = '#d8b4fe';
-          ctx.font = '700 14px "Inter", sans-serif';
-          ctx.fillText(D.statusText, cx, 214);
+          ctx.font = '700 13.5px "Inter", sans-serif';
+          ctx.fillText(D.statusText, cx, 220);
 
           ctx.fillStyle = D.oppConnected ? '#4ade80' : '#a78bfa';
-          ctx.font = '800 15px "Inter", sans-serif';
-          ctx.fillText(
-            (profile.nick || 'Вы') + '  VS  ' + (D.oppConnected ? D.oppNick : 'Ожидание игрока…'),
-            cx, 250
-          );
+          ctx.font = '800 14px "Inter", sans-serif';
+          const sep = D.mode === 'coop2d' ? '  +  ' : '  VS  ';
+          ctx.fillText((profile.nick || 'Вы') + sep + (D.oppConnected ? D.oppNick : 'Ожидание игрока…'), cx, 250);
 
           drawPill({ x: cx - 140, y: 282, w: 280, h: 42 }, 'Копировать код #' + D.code, hoveredId === 'odCopy', pressedId === 'odCopy', false);
           if (D.role === 'host') {
-            drawPill({ x: cx - 140, y: 334, w: 280, h: 46 }, D.oppConnected ? 'Начать бой 1 на 1!' : 'Начать бой (или ждать друга)', hoveredId === 'odStart', pressedId === 'odStart', true);
+            drawPill({ x: cx - 140, y: 334, w: 280, h: 46 }, D.oppConnected ? 'Начать матч!' : 'Начать (или ждать друга)', hoveredId === 'odStart', pressedId === 'odStart', true);
           }
           ctx.restore();
           return;
         }
 
-        // Opponent HP bar at top center
-        const barW = Math.min(340, sceneW - 260);
+        // Top HP bar (Mega-Зворочив in coop2d, or opponent / enemy team in duel/2v2)
+        const barW = Math.min(360, sceneW - 260);
         const bx = sceneW * 0.5 - barW * 0.5;
         ctx.save();
-        roundRectPath(bx, 18, barW, 18, 9);
-        ctx.fillStyle = 'rgba(20, 8, 36, 0.85)';
+        roundRectPath(bx, 16, barW, 20, 10);
+        ctx.fillStyle = 'rgba(20, 8, 36, 0.88)';
         ctx.fill();
-        const oppPct = Math.max(0, Math.min(1, D.oppHp / D.oppMaxHp));
-        if (oppPct > 0) {
-          roundRectPath(bx + 2, 20, Math.max(8, (barW - 4) * oppPct), 14, 7);
-          ctx.fillStyle = '#f43f5e';
-          ctx.fill();
+        if (D.mode === 'coop2d') {
+          const bp = Math.max(0, Math.min(1, D.bossHp / Math.max(1, D.bossMaxHp)));
+          if (bp > 0) {
+            roundRectPath(bx + 2, 18, Math.max(8, (barW - 4) * bp), 16, 8);
+            ctx.fillStyle = D.bossPhase === 3 ? '#ef4444' : '#f97316';
+            ctx.fill();
+          }
+          ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1.3;
+          roundRectPath(bx, 16, barW, 20, 10); ctx.stroke();
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#ffffff'; ctx.font = '800 11px "Inter", sans-serif';
+          ctx.fillText('МЕГА-ЗВОРОЧИВ Ф' + D.bossPhase + ' · ' + Math.round(D.bossHp) + '/' + D.bossMaxHp + ' · Урон: ' + Math.round(D.teamDmg), sceneW * 0.5, 26);
+        } else {
+          const oppPct = Math.max(0, Math.min(1, D.oppHp / Math.max(1, D.oppMaxHp)));
+          if (oppPct > 0) {
+            roundRectPath(bx + 2, 18, Math.max(8, (barW - 4) * oppPct), 16, 8);
+            ctx.fillStyle = '#f43f5e';
+            ctx.fill();
+          }
+          ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 1.3;
+          roundRectPath(bx, 16, barW, 20, 10); ctx.stroke();
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#ffffff'; ctx.font = '800 11.5px "Inter", sans-serif';
+          const lbl = D.mode === 'duet2v2' ? ('Команда врага · ' + D.oppNick) : (D.oppNick + '  ' + Math.round(D.oppHp) + ' / ' + D.oppMaxHp);
+          ctx.fillText(lbl, sceneW * 0.5, 26);
         }
-        ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-        ctx.lineWidth = 1.3;
-        roundRectPath(bx, 18, barW, 18, 9);
-        ctx.stroke();
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = '#ffffff';
-        ctx.font = '800 11.5px "Inter", sans-serif';
-        ctx.fillText(D.oppNick + '  ' + Math.round(D.oppHp) + ' / ' + D.oppMaxHp, sceneW * 0.5, 27);
+        const mSumHud = mutatorSummary(D.mutators);
+        if (mSumHud) {
+          ctx.textAlign = 'center'; ctx.fillStyle = '#7dd3fc'; ctx.font = '700 10px "Inter", sans-serif';
+          ctx.fillText('⚡ ' + mSumHud, sceneW * 0.5, 45);
+        }
         ctx.restore();
 
-        // Draw Opponent sprite at top (y=104)
-        const oppSkinObj = getSkinById(D.oppSkin) || SKIN_CATALOG[0];
-        const oppSp = getSkinSprite(oppSkinObj);
-        ctx.save();
-        ctx.translate(D.oppX, 104);
-        if (D.oppShield > 0) {
-          ctx.beginPath();
-          ctx.arc(0, 0, 50, 0, Math.PI * 2);
-          ctx.strokeStyle = '#4ade80';
-          ctx.lineWidth = 3;
-          ctx.stroke();
-        }
-        if (D.oppFlash > 0) ctx.globalAlpha = 0.65;
-        if (oppSp) {
-          const k = Math.min(92 / oppSp.width, 92 / oppSp.height);
-          ctx.drawImage(oppSp.cutout, -oppSp.width * k * 0.5, -oppSp.height * k * 0.5, oppSp.width * k, oppSp.height * k);
-        } else {
-          ctx.beginPath();
-          ctx.arc(0, 0, 32, 0, Math.PI * 2);
-          ctx.fillStyle = '#f43f5e';
+        // Draw Emote bubble helper (#10)
+        const drawEmoteBubble = (ex, ey, txt) => {
+          if (!txt) return;
+          ctx.save();
+          roundRectPath(ex - 26, ey - 18, 52, 32, 14);
+          ctx.fillStyle = 'rgba(18, 8, 36, 0.92)';
           ctx.fill();
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.font = '900 18px "Montserrat", sans-serif';
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(txt, ex, ey - 1);
+          ctx.restore();
+        };
+
+        // Draw Top Actors (Mega-Зворочив in coop2d, or Opponents in duel2d/duet2v2)
+        if (D.mode === 'coop2d') {
+          ctx.save();
+          ctx.translate(D.bossX, 108);
+          if (D.bossFlash > 0) ctx.globalAlpha = 0.65;
+          if (typeof bossSprite !== 'undefined' && bossSprite && bossSprite.ready && bossSprite.img) {
+            const k = Math.min(126 / bossSprite.img.width, 126 / bossSprite.img.height);
+            ctx.drawImage(bossSprite.img, -bossSprite.img.width * k * 0.5, -bossSprite.img.height * k * 0.5, bossSprite.img.width * k, bossSprite.img.height * k);
+          } else {
+            ctx.beginPath(); ctx.arc(0, 0, 44, 0, Math.PI * 2); ctx.fillStyle = '#f97316'; ctx.fill();
+            ctx.fillStyle = '#fff'; ctx.font = '900 14px "Montserrat", sans-serif'; ctx.textAlign = 'center'; ctx.fillText('ЗВОРОЧИВ', 0, 4);
+          }
+          ctx.restore();
+          // Draw Coop Partner at bottom (y=400) with revive ring if knocked out!
+          if (D.oppConnected) {
+            const pSkin = getSkinById(D.oppSkin) || SKIN_CATALOG[0];
+            const pSp = getSkinSprite(pSkin);
+            ctx.save();
+            ctx.translate(D.oppX, 400);
+            if (D.oppDown) ctx.globalAlpha = 0.42;
+            if (pSp) {
+              const k = Math.min(82 / pSp.width, 82 / pSp.height);
+              ctx.drawImage(pSp.cutout, -pSp.width * k * 0.5, -pSp.height * k * 0.5, pSp.width * k, pSp.height * k);
+            }
+            ctx.globalAlpha = 1;
+            ctx.textAlign = 'center'; ctx.font = '800 11px "Inter", sans-serif';
+            ctx.fillStyle = D.oppDown ? '#fca5a5' : '#4ade80';
+            ctx.fillText(D.oppDown ? ('💀 ' + D.oppNick + ' (подлети для реса!)') : ('🤝 ' + D.oppNick + ' ' + Math.round(D.oppHp) + ' HP'), 0, -48);
+            if (D.oppDown && D.reviveProg > 0) {
+              ctx.beginPath();
+              ctx.arc(0, 0, 44, -Math.PI / 2, -Math.PI / 2 + (D.reviveProg / 2.5) * Math.PI * 2);
+              ctx.strokeStyle = '#4ade80'; ctx.lineWidth = 4; ctx.stroke();
+            }
+            ctx.restore();
+            if (D.oppEmoteT > 0) drawEmoteBubble(D.oppX, 342, D.oppEmote);
+          }
+        } else {
+          const peerList = D.mode === 'duet2v2' ? Object.values(D.peers) : [{ x: D.oppX, skin: D.oppSkin, sh: D.oppShield, nick: D.oppNick, team: 1 - D.myTeam, emote: D.oppEmote, emoteT: D.oppEmoteT }];
+          for (const pr of peerList) {
+            const isAlly = D.mode === 'duet2v2' && pr.team === D.myTeam;
+            const py = isAlly ? 400 : 104;
+            const sk = getSkinById(pr.skin) || SKIN_CATALOG[0];
+            const sp = getSkinSprite(sk);
+            ctx.save();
+            ctx.translate(pr.x, py);
+            if (pr.sh > 0) {
+              ctx.beginPath(); ctx.arc(0, 0, 50, 0, Math.PI * 2); ctx.strokeStyle = '#4ade80'; ctx.lineWidth = 3; ctx.stroke();
+            }
+            if (!isAlly && D.oppFlash > 0) ctx.globalAlpha = 0.65;
+            if (sp) {
+              const k = Math.min(88 / sp.width, 88 / sp.height);
+              ctx.drawImage(sp.cutout, -sp.width * k * 0.5, -sp.height * k * 0.5, sp.width * k, sp.height * k);
+            } else {
+              ctx.beginPath(); ctx.arc(0, 0, 30, 0, Math.PI * 2); ctx.fillStyle = isAlly ? '#38bdf8' : '#f43f5e'; ctx.fill();
+            }
+            if (D.mode === 'duet2v2') {
+              ctx.globalAlpha = 1; ctx.textAlign = 'center'; ctx.font = '800 10.5px "Inter", sans-serif';
+              ctx.fillStyle = isAlly ? '#7dd3fc' : '#fda4af';
+              ctx.fillText((isAlly ? '🔵 ' : '🟣 ') + (pr.nick || 'Игрок'), 0, isAlly ? -48 : 54);
+            }
+            ctx.restore();
+            if (pr.emoteT > 0) drawEmoteBubble(pr.x, isAlly ? 344 : 158, pr.emote);
+          }
         }
-        ctx.restore();
+        if (D.myEmoteT > 0) drawEmoteBubble(D.myX, 342, D.myEmote);
 
         // Draw My sprite at bottom (y=404)
         const mySkinObj = getActiveSkin();
@@ -11536,12 +12709,32 @@
           ctx.restore();
         }
 
-        // 4 Skill Buttons at bottom
+        // Quick Emotes button & 6 reaction pills (#10)
+        for (const eb of getOnlineEmoteBoxes()) {
+          const isT = eb.id === 'odEmoteToggle';
+          const hv = hoveredId === eb.id;
+          ctx.save();
+          roundRectPath(eb.x, eb.y, eb.w, eb.h, 10);
+          ctx.fillStyle = hv ? 'rgba(168,85,247,0.48)' : 'rgba(18, 8, 36, 0.85)';
+          ctx.fill();
+          ctx.strokeStyle = isT && D.emoteMenuOpen ? '#fde047' : 'rgba(192,132,252,0.55)';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.font = '800 14px "Montserrat", sans-serif';
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(isT ? '😎' : eb.em, eb.x + eb.w * 0.5, eb.y + eb.h * 0.5 + 1);
+          ctx.restore();
+        }
+
+        // 4 Skill Buttons at bottom (with customizable opacity #20)
+        const odCtrlOp = (profile.controls && profile.controls.btnOpacity != null) ? profile.controls.btnOpacity : 0.92;
         for (const b of getOnlineDuelSkillBoxes()) {
           const cd = D.cd[b.idx];
           const ready = cd <= 0;
           const hv = hoveredId === b.id;
           ctx.save();
+          ctx.globalAlpha = odCtrlOp;
           roundRectPath(b.x, b.y, b.w, b.h, 11);
           ctx.fillStyle = ready ? (hv ? b.sk.color : b.sk.bg) : 'rgba(20, 10, 36, 0.82)';
           ctx.fill();
@@ -11576,14 +12769,16 @@
           ctx.textBaseline = 'middle';
           ctx.fillStyle = D.won ? '#fde047' : '#fb7185';
           ctx.font = '900 28px "Montserrat", sans-serif';
-          ctx.fillText(D.won ? 'ПОБЕДА 1 НА 1!' : 'ПОРАЖЕНИЕ', cx, 152);
+          const winTitle = D.mode === 'coop2d' ? (D.won ? 'БОСС ПОВЕРЖЕН!' : 'ПОРАЖЕНИЕ') : (D.mode === 'duet2v2' ? (D.won ? 'ПОБЕДА 2 НА 2!' : 'ПОРАЖЕНИЕ') : (D.won ? 'ПОБЕДА 1 НА 1!' : 'ПОРАЖЕНИЕ'));
+          ctx.fillText(winTitle, cx, 152);
 
           ctx.fillStyle = '#ffffff';
           ctx.font = '700 15px "Inter", sans-serif';
-          ctx.fillText('Соперник: ' + D.oppNick, cx, 190);
+          ctx.fillText(D.mode === 'coop2d' ? ('Общий урон команды: ' + Math.round(D.teamDmg)) : ('Соперник: ' + D.oppNick), cx, 190);
           ctx.fillStyle = '#fde047';
           ctx.font = '900 18px "Montserrat", sans-serif';
-          ctx.fillText(D.won ? '+500 монет' : '+150 монет', cx, 224);
+          const rewTxt = D.mode === 'coop2d' ? (D.won ? '+900 монет' : '+200 монет') : (D.won ? '+500 монет' : '+150 монет');
+          ctx.fillText(rewTxt, cx, 224);
 
           drawPill({ x: cx - 135, y: 258, w: 270, h: 44 }, 'Реванш!', hoveredId === 'odRematch', pressedId === 'odRematch', true);
           drawPill({ x: cx - 135, y: 312, w: 270, h: 40 }, 'В главное меню', hoveredId === 'odExit', pressedId === 'odExit', false);
@@ -11611,6 +12806,7 @@
           ];
         }
         const boxes = [{ id: 'odExit', x: 18, y: 14, w: 96, h: 36, cursor: 'pointer' }];
+        for (const eb of getOnlineEmoteBoxes()) boxes.push(eb);
         for (const b of getOnlineDuelSkillBoxes()) boxes.push(b);
         return boxes;
       }
@@ -11646,6 +12842,16 @@
           }
           return true;
         }
+        if (id === 'odEmoteToggle') {
+          D.emoteMenuOpen = !D.emoteMenuOpen;
+          playSfx('click');
+          return true;
+        }
+        if (id.indexOf('odEmote_') === 0) {
+          const em = QUICK_EMOTES[parseInt(id.slice(8), 10)];
+          if (em) sendOnlineEmote(em);
+          return true;
+        }
         if (id.indexOf('odSkill_') === 0) {
           castOnlineDuelSkill(parseInt(id.slice(8), 10));
           return true;
@@ -11663,7 +12869,13 @@
         if (ranksScreen.active) return getRanksHitboxes();
         if (profileScreen.active) return getProfileHitboxes();
         if (achScreen.active) {
-          return [{ id: 'achBack', x: 20 + safeL, y: 16, w: 112, h: 38, cursor: 'pointer' }];
+          const L = getAchLayout();
+          return [
+            { id: 'achBack', x: 20 + safeL, y: 16, w: 112, h: 38, cursor: 'pointer' },
+            { id: 'openTitles', x: L.btnTitles.x, y: L.btnTitles.y, w: L.btnTitles.w, h: L.btnTitles.h, cursor: 'pointer' },
+            { id: 'achPrev', x: L.btnPrev.x, y: L.btnPrev.y, w: L.btnPrev.w, h: L.btnPrev.h, cursor: 'pointer' },
+            { id: 'achNext', x: L.btnNext.x, y: L.btnNext.y, w: L.btnNext.w, h: L.btnNext.h, cursor: 'pointer' }
+          ];
         }
         if (questsScreen.active) {
           const L = getQuestsLayout();
@@ -11687,7 +12899,8 @@
             { id: 'modeCap', x: L.feat.x, y: L.feat.y, w: L.feat.w, h: L.feat.h, cursor: 'pointer' },
             { id: 'nyGiftIndex', x: L.btnIndex.x, y: L.btnIndex.y, w: L.btnIndex.w, h: L.btnIndex.h, cursor: 'pointer' },
             { id: 'nyBuyBox', x: L.btnBox.x, y: L.btnBox.y, w: L.btnBox.w, h: L.btnBox.h, cursor: 'pointer' },
-            { id: 'nyOpenBag', x: L.btnBag.x, y: L.btnBag.y, w: L.btnBag.w, h: L.btnBag.h, cursor: 'pointer' }
+            { id: 'nyOpenBag', x: L.btnBag.x, y: L.btnBag.y, w: L.btnBag.w, h: L.btnBag.h, cursor: 'pointer' },
+            { id: 'nyTreeDecor', x: L.btnDecor.x, y: L.btnDecor.y, w: L.btnDecor.w, h: L.btnDecor.h, cursor: 'pointer' }
           ];
           boxes.unshift(...getRankedBoxes(L));
           for (const it of L.items) {
@@ -11736,7 +12949,9 @@
           { id: 'hero2d', x: sceneW * 0.5 - 135, y: 95, w: 270, h: 270, cursor: 'pointer' },
           { id: 'profile', x: sceneW - 170 - safeR, y: 14, w: 155, h: 44, cursor: 'pointer' },
           { id: 'settings', x: sceneW - 208 - safeR, y: 18, w: 34, h: 34, cursor: 'pointer' },
-          { id: 'achTrophy', x: sceneW - 282 - safeR, y: 20, w: 70, h: 32, cursor: 'pointer' }
+          { id: 'achTrophy', x: sceneW - 282 - safeR, y: 20, w: 70, h: 32, cursor: 'pointer' },
+          { id: 'openSocial', x: 24 + safeL, y: 64, w: 118, h: 30, cursor: 'pointer' },
+          { id: 'openCalendar', x: 148 + safeL, y: 64, w: 102, h: 30, cursor: 'pointer' }
         ];
 
         for (let i = 0; i < layout.navItems.length; i++) {
@@ -11839,6 +13054,18 @@
           openNewYearBagModal('bag');
         } else if (id === 'nyManageTree') {
           openNewYearBagModal('tree');
+        } else if (id === 'nyTreeDecor') {
+          openTreeDecorModal();
+        } else if (id === 'openTitles') {
+          openTitlesModal();
+        } else if (id === 'achPrev') {
+          const totalP = Math.max(1, Math.ceil(achievementDefs.length / 12));
+          achScreen.page = (achScreen.page - 1 + totalP) % totalP;
+          playSfx('click');
+        } else if (id === 'achNext') {
+          const totalP = Math.max(1, Math.ceil(achievementDefs.length / 12));
+          achScreen.page = (achScreen.page + 1) % totalP;
+          playSfx('click');
         } else if (id === 'modeOpenWorld' || id === 'modeOpenWorldPlay') {
           saveProgress();
           window.location.href = './open-world.html';
@@ -11849,7 +13076,8 @@
         } else if (id.indexOf('modeItem') === 0) {
           const idx = parseInt(id.slice(8), 10);
           modeIndex = idx;
-          if (idx === 2) startCappuccinoGame(false, 'hardcore');
+          if (idx === 5) startCappuccinoGame(false, 'daily');
+          else if (idx === 2) startCappuccinoGame(false, 'hardcore');
           else if (idx === 3) startCappuccinoGame(false, 'timed');
           else if (idx === 4) startCappuccinoGame(false, 'training');
           else startCappuccinoGame(false, 'normal');
@@ -11870,6 +13098,10 @@
           openRoomsModal();
         } else if (id === 'account') {
           openAuthModal();
+        } else if (id === 'openSocial') {
+          openSocialHub('leaders');
+        } else if (id === 'openCalendar') {
+          openCalendarModal();
         }
       }
 
@@ -12290,9 +13522,12 @@
       const roomsModal = document.getElementById('roomsModal');
       const roomNickInput = document.getElementById('roomNickInput');
       const roomModeDuel2d = document.getElementById('roomModeDuel2d');
+      const roomModeCoop2d = document.getElementById('roomModeCoop2d');
+      const roomModeDuet2v2 = document.getElementById('roomModeDuet2v2');
       const roomModePvp = document.getElementById('roomModePvp');
       const roomModeCoop = document.getElementById('roomModeCoop');
       const roomModeFree = document.getElementById('roomModeFree');
+      const selectedRoomMutators = { lowGrav: false, doubleSpeed: false, lasersOnly: false, oneHp: false };
       const roomVisPublic = document.getElementById('roomVisPublic');
       const roomVisPrivate = document.getElementById('roomVisPrivate');
       const btnCreateRoom = document.getElementById('btnCreateRoom');
@@ -12306,16 +13541,21 @@
       const publicRoomsList = document.getElementById('publicRoomsList');
       const roomsCloseBtn = document.getElementById('roomsCloseBtn');
 
-      const ROOMS_API_BASE = 'https://schreba-game-m27u.onrender.com';
+      const ROOMS_API_BASE = (window.SCHREBA_API_URL && String(window.SCHREBA_API_URL).trim()) ? String(window.SCHREBA_API_URL).trim().replace(/\/+$/, '') : 'https://schreba-game-m27u.onrender.com';
       let selectedRoomMode = 'duel2d';
       let selectedRoomPublic = true;
       let generatedRoomCode = '';
 
       function roomModeLabel(m) {
         if (m === 'duel2d') return '⚔️ 1 на 1 (2D)';
+        if (m === 'coop2d') return '🤝 Кооп Босс 2D';
+        if (m === 'duet2v2') return '👥 Дуэт 2v2 (2D)';
         if (m === 'coop') return 'Босс 3D';
         if (m === 'free') return 'Свободный 3D';
         return 'PvP 3D (до 4)';
+      }
+      function is2DRoomMode(m) {
+        return m === 'duel2d' || m === 'coop2d' || m === 'duet2v2';
       }
 
       async function loadPublicRooms() {
@@ -12337,10 +13577,14 @@
             left.style.cssText = 'min-width:0;flex:1';
             const title = document.createElement('div');
             title.style.cssText = 'font-size:13px;font-weight:800;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
-            title.textContent = `#${rm.code} · ${rm.hostNick || 'Хост'}`;
+            title.textContent = `#${rm.code} · ${rm.hostNick || 'Хост'} 👤`;
+            title.style.cursor = 'pointer';
+            title.title = 'Открыть профиль и ёлку хоста';
+            title.addEventListener('click', () => { closeRoomsModal(); openPublicProfile(rm.hostNick || 'Хост'); });
             const meta = document.createElement('div');
             meta.style.cssText = 'font-size:11px;color:#d8b4fe;margin-top:2px';
-            meta.textContent = `${roomModeLabel(rm.mode)} · ${rm.playerCount}/${rm.maxPlayers || (rm.mode === 'duel2d' ? 2 : 4)} игроков${rm.started ? ' · В игре' : ' · В лобби'}`;
+            const mutTxt = mutatorSummary(rm.mutators);
+            meta.textContent = `${roomModeLabel(rm.mode)} · ${rm.playerCount}/${rm.maxPlayers || (rm.mode === 'duel2d' || rm.mode === 'coop2d' ? 2 : 4)}${mutTxt ? ' · ⚡ ' + mutTxt : ''}${rm.started ? ' · В игре' : ' · В лобби'}`;
             left.appendChild(title);
             left.appendChild(meta);
 
@@ -12351,10 +13595,10 @@
             joinBtn.textContent = 'Войти';
             joinBtn.addEventListener('click', () => {
               const nick = syncRoomNick();
-              if (rm.mode === 'duel2d') {
-                startOnlineDuel2D('join', rm.code, nick, true);
+              if (is2DRoomMode(rm.mode)) {
+                startOnlineDuel2D('join', rm.code, nick, true, rm.mode, rm.mutators);
               } else {
-                window.location.href = './open-world.html?v=10&mp=join&code=' + encodeURIComponent(rm.code) + '&nick=' + encodeURIComponent(nick);
+                window.location.href = './open-world.html?v=12&mp=join&code=' + encodeURIComponent(rm.code) + '&nick=' + encodeURIComponent(nick);
               }
             });
 
@@ -12364,6 +13608,471 @@
           }
         } catch (_) {
           publicRoomsList.innerHTML = '<div style="font-size:12px;color:#fca5a5;padding:8px 0;text-align:center">Сервер комнат просыпается… Нажмите «Обновить» через пару секунд.</div>';
+        }
+      }
+
+
+      // =========================================================================
+      // СООБЩЕСТВО: Глобальные лидеры (#8), Таблица дня (#2), Друзья (#9),
+      // Кланы (#12) и Просмотр чужих профилей и ёлок (#11)
+      // =========================================================================
+      const socialState = { tab: 'leaders', metric: 'mmr', period: 'all' };
+
+      function getCloudApi() {
+        return (window.SchrebaAuth && window.SchrebaAuth.getApiBase) ? window.SchrebaAuth.getApiBase() : 'https://schreba-game-m27u.onrender.com';
+      }
+      function getCloudHeaders() {
+        const h = { 'Content-Type': 'application/json' };
+        const tok = window.SchrebaAuth && window.SchrebaAuth.getToken ? window.SchrebaAuth.getToken() : '';
+        if (tok) h['Authorization'] = 'Bearer ' + tok;
+        return h;
+      }
+
+      function renderPublicTreeToCanvas(cv, treeArr, decorObj) {
+        if (!cv) return;
+        ensureNySprites();
+        const c2 = cv.getContext('2d');
+        const W = cv.width, H = cv.height;
+        const dec = decorObj && typeof decorObj === 'object' ? decorObj : { topper: 'star', garland: 'warm', bg: 'winter' };
+        const grad = c2.createLinearGradient(0, 0, 0, H);
+        if (dec.bg === 'space') { grad.addColorStop(0, '#09031c'); grad.addColorStop(1, '#1e0b42'); }
+        else if (dec.bg === 'city') { grad.addColorStop(0, '#0c1028'); grad.addColorStop(1, '#1f163b'); }
+        else { grad.addColorStop(0, '#071726'); grad.addColorStop(1, '#140c29'); }
+        c2.fillStyle = grad;
+        c2.fillRect(0, 0, W, H);
+        // Stars/snow dots
+        for (let i = 0; i < 24; i++) {
+          c2.fillStyle = 'rgba(240,249,255,0.4)';
+          c2.beginPath(); c2.arc((i * 47 + 13) % W, (i * 31 + 9) % (H - 20), 1.4, 0, Math.PI * 2); c2.fill();
+        }
+        const asp = 309 / 520;
+        const th = H - 24;
+        const tw = Math.min(W - 20, th * asp);
+        const tx = (W - tw) * 0.5;
+        const ty = 16;
+        const cx = tx + tw * 0.5;
+        if (nySprites.treeReady && nySprites.tree) {
+          c2.drawImage(nySprites.tree, tx, ty, tw, th);
+        } else if (nySprites.tree && !cv._treeBound) {
+          cv._treeBound = true;
+          nySprites.tree.addEventListener('load', () => renderPublicTreeToCanvas(cv, treeArr, decorObj), { once: true });
+        }
+        // Garland
+        if (dec.garland !== 'off') {
+          const pal = dec.garland === 'warm' ? ['#fde047', '#fbbf24', '#fb923c']
+            : dec.garland === 'neon' ? ['#c084fc', '#38bdf8', '#f472b6']
+            : ['#ef4444', '#facc15', '#4ade80', '#38bdf8', '#c084fc'];
+          for (let k = 0; k < 20; k++) {
+            const p = 0.14 + (k / 20) * 0.74;
+            const by = ty + p * th;
+            const hw = tw * (0.06 + (p - 0.1) * 0.44);
+            const bx = cx + Math.sin(k * 2.35) * hw;
+            c2.fillStyle = pal[k % pal.length];
+            c2.beginPath(); c2.arc(bx, by, 2.3, 0, Math.PI * 2); c2.fill();
+          }
+        }
+        // Topper
+        c2.fillStyle = dec.topper === 'snowflake' ? '#7dd3fc' : dec.topper === 'diamond' ? '#c084fc' : '#fde047';
+        c2.beginPath(); c2.arc(cx, ty + 4, 7, 0, Math.PI * 2); c2.fill();
+        // Hung ornaments
+        const list = Array.isArray(treeArr) ? treeArr : [];
+        for (const item of list) {
+          const orn = getOrnamentById(item && item.id);
+          if (!orn) continue;
+          const ox = cx + (Number(item.nx) || 0) * tw * 0.44;
+          const oy = ty + (Number(item.ny) || 0.5) * th;
+          const rec = getOrnSprite(orn.id);
+          if (rec && rec.ready) {
+            c2.drawImage(rec.img, ox - 11, oy - 11, 22, 22);
+          } else {
+            if (rec && rec.img && !rec._pubBound) {
+              rec._pubBound = true;
+              rec.img.addEventListener('load', () => renderPublicTreeToCanvas(cv, treeArr, decorObj), { once: true });
+            }
+            c2.fillStyle = orn.c1 || '#fde047';
+            c2.beginPath(); c2.arc(ox, oy, 6, 0, Math.PI * 2); c2.fill();
+          }
+        }
+      }
+
+      async function openPublicProfile(target) {
+        openNewYearModal('👤 Профиль игрока', '<div style="text-align:center;padding:24px;color:#c4b5fd">Загрузка профиля и ёлки…</div>');
+        const u = window.SchrebaAuth && window.SchrebaAuth.getCurrentUser();
+        let data = null;
+        try {
+          const res = await fetch(getCloudApi() + '/api/profile/public?target=' + encodeURIComponent(String(target)));
+          if (res.ok) {
+            const j = await res.json();
+            if (j && j.ok && j.profile) data = j.profile;
+          }
+        } catch (_) {}
+        // Local self fallback if offline or clicking own profile
+        if (!data && (String(target).toLowerCase() === String(profile.nick || '').toLowerCase() || (u && String(target) === '#' + u.uid))) {
+          data = {
+            uid: (u && u.uid) || 0,
+            nick: profile.nick,
+            verified: Boolean(u && u.verified),
+            title: profile.equippedTitle || (profile.ranked.title ? 'Легенда' : ''),
+            clanTag: profile.clanTag || '',
+            skin: profile.selectedSkin || 'original',
+            frame: profile.frame || 'standard',
+            mmr: profile.ranked.mmr || 0,
+            bestScore: coffeeGame.bestScore || 0,
+            bossWins: bossStats.wins || 0,
+            bossBestTime: bossStats.bestTime || 0,
+            achCount: unlockedAchievementCount(),
+            treeCount: newYearEvent.tree.length,
+            indexCount: discoveredIndexCount(),
+            online: true,
+            roomCode: '',
+            tree: newYearEvent.tree.slice(0, 50),
+            decor: newYearEvent.decor
+          };
+        }
+        if (!data) {
+          openNewYearModal('👤 Профиль игрока', '<div style="text-align:center;padding:20px;color:#fca5a5">Не удалось загрузить профиль игрока.</div>');
+          return;
+        }
+        const rk = RANKS[rankIndexForMMR(data.mmr || 0)] || RANKS[0];
+        const skObj = getSkinById(data.skin) || SKIN_CATALOG[0];
+        const skSrc = data.skin === 'original'
+          ? (window.SCHREBA_IMAGES && window.SCHREBA_IMAGES.hero)
+          : (window.SCHREBA_IMAGES && window.SCHREBA_IMAGES.skins && window.SCHREBA_IMAGES.skins[data.skin]) || (window.SCHREBA_IMAGES && window.SCHREBA_IMAGES.hero) || '';
+        const isSelf = u && u.uid && data.uid === u.uid;
+        const html =
+          '<div style="display:grid;grid-template-columns:1fr 170px;gap:12px;align-items:start">' +
+            '<div>' +
+              '<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">' +
+                (skSrc ? '<img src="' + skSrc + '" alt="" style="width:62px;height:62px;object-fit:contain;border-radius:14px;background:rgba(168,85,247,0.14);border:1.5px solid rgba(192,132,252,0.45);padding:4px" />' : '') +
+                '<div style="min-width:0">' +
+                  '<div style="font-family:Montserrat,sans-serif;font-weight:900;font-size:16px;color:#fff;word-break:break-word">' +
+                    (data.clanTag ? '<span style="color:#fde047">[' + escapeHtml(data.clanTag) + ']</span> ' : '') +
+                    escapeHtml(data.nick) + (data.verified ? ' <span style="color:#38bdf8">✓</span>' : '') +
+                  '</div>' +
+                  '<div style="font-size:11.5px;color:#c4b5fd">' + (data.uid ? '#' + data.uid + ' · ' : '') + (data.online ? '🟢 В сети' : '⚫ Не в сети') + '</div>' +
+                  (data.title ? '<div style="display:inline-block;margin-top:3px;padding:2px 8px;border-radius:99px;background:rgba(250,204,21,0.18);border:1px solid rgba(250,204,21,0.5);color:#fde047;font-size:10.5px;font-weight:800">✦ ' + escapeHtml(data.title) + '</div>' : '') +
+                '</div>' +
+              '</div>' +
+              '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:12px;margin-bottom:10px">' +
+                '<div style="padding:7px 9px;border-radius:10px;background:rgba(255,255,255,0.05)"><div style="color:#94a3b8;font-size:10px">Ранг / MMR</div><strong style="color:' + rk.color + '">' + rk.name + ' · ' + (data.mmr || 0) + '</strong></div>' +
+                '<div style="padding:7px 9px;border-radius:10px;background:rgba(255,255,255,0.05)"><div style="color:#94a3b8;font-size:10px">Рекорд капучино</div><strong style="color:#fff">' + (data.bestScore || 0) + '</strong></div>' +
+                '<div style="padding:7px 9px;border-radius:10px;background:rgba(255,255,255,0.05)"><div style="color:#94a3b8;font-size:10px">Побед над боссом</div><strong style="color:#fb923c">' + (data.bossWins || 0) + (data.bossBestTime ? ' (' + Number(data.bossBestTime).toFixed(1) + 'с)' : '') + '</strong></div>' +
+                '<div style="padding:7px 9px;border-radius:10px;background:rgba(255,255,255,0.05)"><div style="color:#94a3b8;font-size:10px">Достижения</div><strong style="color:#fde047">' + (data.achCount || 0) + ' / ' + achievementDefs.length + '</strong></div>' +
+                '<div style="padding:7px 9px;border-radius:10px;background:rgba(255,255,255,0.05);grid-column:1/-1"><div style="color:#94a3b8;font-size:10px">Скин · Ёлка</div><strong style="color:#e9d5ff">' + escapeHtml(skObj.name) + ' · 🎄 ' + (data.treeCount || 0) + '/50 игрушек</strong></div>' +
+              '</div>' +
+              '<div style="display:flex;gap:7px;flex-wrap:wrap">' +
+                (!isSelf && data.uid ? '<button type="button" id="btnPubAddFriend" class="sg-btn sg-btn-primary" style="flex:1;padding:7px 10px;font-size:12px">➕ В друзья</button>' : '') +
+                (data.roomCode ? '<button type="button" id="btnPubJoinRoom" class="sg-btn sg-btn-primary" style="flex:1;padding:7px 10px;font-size:12px">🎮 Войти #' + escapeHtml(data.roomCode) + '</button>' : '') +
+                '<button type="button" id="btnPubBack" class="sg-btn" style="padding:7px 10px;font-size:12px">← Назад</button>' +
+              '</div>' +
+            '</div>' +
+            '<div style="text-align:center">' +
+              '<div style="font-size:11px;font-weight:800;color:#fef08a;margin-bottom:4px">🎄 Ёлка (' + (data.tree ? data.tree.length : 0) + '/50)</div>' +
+              '<canvas id="pubTreeCanvas" width="164" height="236" style="width:164px;height:236px;border-radius:14px;border:1.5px solid rgba(74,222,128,0.45);display:block;margin:0 auto"></canvas>' +
+            '</div>' +
+          '</div>';
+        openNewYearModal('👤 Профиль: ' + data.nick, html);
+        renderPublicTreeToCanvas(nyModalBody.querySelector('#pubTreeCanvas'), data.tree, data.decor);
+        const addBtn = nyModalBody.querySelector('#btnPubAddFriend');
+        if (addBtn) addBtn.addEventListener('click', async () => {
+          try {
+            const r = await fetch(getCloudApi() + '/api/friends/add', { method: 'POST', headers: getCloudHeaders(), body: JSON.stringify({ target: '#' + data.uid }) });
+            const j = await r.json();
+            showToast(r.ok ? ('✅ ' + data.nick + ' добавлен в друзья!') : (j.error || 'Войдите в аккаунт'));
+          } catch (_) { showToast('Нет связи с сервером'); }
+        });
+        const joinBtn = nyModalBody.querySelector('#btnPubJoinRoom');
+        if (joinBtn) joinBtn.addEventListener('click', () => {
+          closeNewYearModal();
+          joinRoomByCodeQuick(data.roomCode, data.roomMode);
+        });
+        const backBtn = nyModalBody.querySelector('#btnPubBack');
+        if (backBtn) backBtn.addEventListener('click', () => openSocialHub(socialState.tab));
+      }
+
+      function joinRoomByCodeQuick(code, modeHint) {
+        const nick = profile.nick || 'player';
+        if (modeHint === 'duel2d' || modeHint === 'coop2d' || modeHint === 'duet2v2') {
+          startOnlineDuel2D('join', code, nick, true, modeHint);
+        } else {
+          window.location.href = './open-world.html?v=12&mp=join&code=' + encodeURIComponent(code) + '&nick=' + encodeURIComponent(nick);
+        }
+      }
+
+      async function openSocialHub(tabName) {
+        if (tabName) socialState.tab = tabName;
+        const t = socialState.tab;
+        const tabBar =
+          '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:12px">' +
+            '<button type="button" class="sg-btn ' + (t === 'leaders' ? 'sg-btn-primary' : '') + '" data-stab="leaders" style="padding:7px 4px;font-size:11.5px">🏆 Лидеры</button>' +
+            '<button type="button" class="sg-btn ' + (t === 'friends' ? 'sg-btn-primary' : '') + '" data-stab="friends" style="padding:7px 4px;font-size:11.5px">👥 Друзья</button>' +
+            '<button type="button" class="sg-btn ' + (t === 'clans' ? 'sg-btn-primary' : '') + '" data-stab="clans" style="padding:7px 4px;font-size:11.5px">🛡️ Кланы</button>' +
+            '<button type="button" class="sg-btn ' + (t === 'calendar' ? 'sg-btn-primary' : '') + '" data-stab="calendar" style="padding:7px 4px;font-size:11.5px">📅 30 дней</button>' +
+          '</div>';
+
+        const bindTabs = () => {
+          nyModalBody.querySelectorAll('[data-stab]').forEach((b) => b.addEventListener('click', () => openSocialHub(b.getAttribute('data-stab'))));
+        };
+
+        if (t === 'calendar') {
+          openNewYearModal('🏆 Сообщество и Награды', tabBar + buildCalendarHtml());
+          bindTabs();
+          const b = nyModalBody.querySelector('#btnClaimCalNow');
+          if (b) b.addEventListener('click', () => { if (claimCalendarToday()) openSocialHub('calendar'); });
+          return;
+        }
+
+        openNewYearModal('🏆 Сообщество и Лидеры', tabBar + '<div style="text-align:center;padding:24px;color:#c4b5fd">Загрузка данных сервера…</div>');
+        bindTabs();
+
+        if (t === 'leaders') {
+          const m = socialState.metric || 'mmr';
+          const per = socialState.period || 'all';
+          let rows = [];
+          try {
+            const url = m === 'daily'
+              ? (getCloudApi() + '/api/daily')
+              : (getCloudApi() + '/api/leaderboard?metric=' + encodeURIComponent(m) + '&period=' + encodeURIComponent(per));
+            const res = await fetch(url);
+            if (res.ok) {
+              const j = await res.json();
+              if (j && j.ok && Array.isArray(j.rows)) rows = j.rows;
+            }
+          } catch (_) {}
+          // Ensure local player appears if server empty/offline
+          if (!rows.length) {
+            const u = window.SchrebaAuth && window.SchrebaAuth.getCurrentUser();
+            rows = [{
+              uid: (u && u.uid) || 0,
+              nick: profile.nick,
+              verified: Boolean(u && u.verified),
+              clanTag: profile.clanTag || '',
+              title: profile.equippedTitle || '',
+              mmr: profile.ranked.mmr || 0,
+              bestScore: coffeeGame.bestScore || 0,
+              bossBestTime: bossStats.bestTime || 0,
+              treeCount: newYearEvent.tree.length,
+              score: progress.stats.dailyBest || 0
+            }];
+          }
+          const mChip = (id, lbl) => '<button type="button" class="sg-btn ' + (m === id ? 'sg-btn-primary' : '') + '" data-lmetric="' + id + '" style="padding:5px 9px;font-size:11px">' + lbl + '</button>';
+          let html = tabBar +
+            '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px">' +
+              mChip('mmr', '⚔️ MMR') + mChip('best', '☕ Рекорд') + mChip('bossTime', '⏱ Босс') + mChip('tree', '🎄 Ёлка') + mChip('daily', '📅 День') +
+            '</div>';
+          if (m !== 'daily') {
+            html += '<div style="display:flex;gap:6px;margin-bottom:10px">' +
+              '<button type="button" class="sg-btn ' + (per === 'all' ? 'sg-btn-primary' : '') + '" data-lper="all" style="padding:4px 10px;font-size:11px">Всё время</button>' +
+              '<button type="button" class="sg-btn ' + (per === 'week' ? 'sg-btn-primary' : '') + '" data-lper="week" style="padding:4px 10px;font-size:11px">За неделю</button>' +
+              '<span style="margin-left:auto;font-size:11px;color:#94a3b8;align-self:center">Нажми на игрока → профиль и ёлка</span>' +
+            '</div>';
+          }
+          html += '<div style="display:grid;gap:6px">';
+          rows.slice(0, 25).forEach((r, idx) => {
+            const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : ('#' + (idx + 1));
+            const val = m === 'daily' ? ((r.score || 0) + ' оч.')
+              : m === 'best' ? ((r.bestScore || 0) + ' оч.')
+              : m === 'bossTime' ? (r.bossBestTime ? Number(r.bossBestTime).toFixed(1) + ' с' : '—')
+              : m === 'tree' ? ('🎄 ' + (r.treeCount || 0) + '/50')
+              : ((r.mmr || 0) + ' MMR');
+            const targetKey = r.uid ? ('#' + r.uid) : r.nick;
+            html += '<div data-open-prof="' + escapeHtml(targetKey) + '" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:11px;background:rgba(255,255,255,0.05);border:1px solid rgba(192,132,252,0.2);cursor:pointer">' +
+              '<div style="display:flex;align-items:center;gap:8px;min-width:0">' +
+                '<span style="min-width:26px;font-weight:900;color:#fde047">' + medal + '</span>' +
+                '<div style="min-width:0">' +
+                  '<div style="font-weight:800;font-size:13px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' +
+                    (r.clanTag ? '<span style="color:#fde047">[' + escapeHtml(r.clanTag) + ']</span> ' : '') +
+                    escapeHtml(r.nick) + (r.verified ? ' <span style="color:#38bdf8">✓</span>' : '') +
+                  '</div>' +
+                  (r.title ? '<div style="font-size:10.5px;color:#c4b5fd">✦ ' + escapeHtml(r.title) + '</div>' : '') +
+                '</div>' +
+              '</div>' +
+              '<div style="font-weight:900;font-size:13px;color:#e9d5ff;white-space:nowrap">' + val + '</div>' +
+            '</div>';
+          });
+          html += '</div>';
+          openNewYearModal('🏆 Таблица лидеров', html);
+          bindTabs();
+          nyModalBody.querySelectorAll('[data-lmetric]').forEach((b) => b.addEventListener('click', () => { socialState.metric = b.getAttribute('data-lmetric'); openSocialHub('leaders'); }));
+          nyModalBody.querySelectorAll('[data-lper]').forEach((b) => b.addEventListener('click', () => { socialState.period = b.getAttribute('data-lper'); openSocialHub('leaders'); }));
+          nyModalBody.querySelectorAll('[data-open-prof]').forEach((el) => el.addEventListener('click', () => openPublicProfile(el.getAttribute('data-open-prof'))));
+          return;
+        }
+
+        if (t === 'friends') {
+          const u = window.SchrebaAuth && window.SchrebaAuth.getCurrentUser();
+          let friends = [];
+          let errMsg = '';
+          if (u) {
+            try {
+              const res = await fetch(getCloudApi() + '/api/friends', { headers: getCloudHeaders() });
+              const j = await res.json();
+              if (res.ok && j && j.ok) {
+                friends = j.friends || [];
+                progress.stats.friendsCount = friends.length;
+              } else errMsg = (j && j.error) || '';
+            } catch (_) { errMsg = 'Сервер временно недоступен'; }
+          }
+          let html = tabBar;
+          if (!u) {
+            html += '<div style="text-align:center;padding:18px"><div style="color:#e9d5ff;margin-bottom:10px">Войди в аккаунт, чтобы получить постоянный <strong>#ID</strong> и добавлять друзей!</div>' +
+              '<button type="button" id="btnFrLogin" class="sg-btn sg-btn-primary">Войти / Регистрация</button></div>';
+          } else {
+            html += '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;background:rgba(168,85,247,0.16);border:1px solid rgba(192,132,252,0.4);margin-bottom:10px;font-size:12.5px">' +
+              '<span>Твой ID: <strong style="color:#fde047">#' + (u.uid || '…') + '</strong> (' + escapeHtml(u.nick) + ')</span>' +
+              '<button type="button" id="btnCopyMyId" class="sg-btn" style="padding:4px 10px;font-size:11.5px">Копировать ID</button></div>' +
+              '<div style="display:flex;gap:7px;margin-bottom:10px">' +
+                '<input id="inpAddFriend" class="sg-input" type="text" placeholder="Введи #ID или ник друга" style="flex:1;min-height:38px;font-size:13.5px" />' +
+                '<button type="button" id="btnAddFriend" class="sg-btn sg-btn-primary" style="padding:0 14px;min-height:38px;font-size:12.5px">Добавить</button>' +
+              '</div>';
+            if (errMsg) html += '<div style="color:#fca5a5;font-size:12px;margin-bottom:8px">' + escapeHtml(errMsg) + '</div>';
+            if (!friends.length) {
+              html += '<div style="text-align:center;color:#94a3b8;padding:16px;font-size:12.5px">Список друзей пока пуст. Добавь друга по его #ID или нику!</div>';
+            } else {
+              html += '<div style="display:grid;gap:7px">';
+              for (const f of friends) {
+                html += '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:11px;background:rgba(255,255,255,0.05);border:1px solid rgba(192,132,252,0.22)">' +
+                  '<div data-open-prof="#' + f.uid + '" style="cursor:pointer;min-width:0;flex:1">' +
+                    '<div style="font-weight:800;font-size:13px;color:#fff">' + (f.online ? '🟢 ' : '⚫ ') + escapeHtml(f.nick) + ' <span style="color:#94a3b8;font-size:11px">#' + f.uid + '</span></div>' +
+                    '<div style="font-size:11px;color:#c4b5fd">' + (f.roomCode ? ('В комнате #' + f.roomCode + ' · ') : '') + (f.mmr || 0) + ' MMR · 🎄 ' + (f.treeCount || 0) + '/50</div>' +
+                  '</div>' +
+                  '<div style="display:flex;gap:5px;flex:0 0 auto">' +
+                    (f.roomCode ? '<button type="button" class="sg-btn sg-btn-primary" data-fr-join="' + escapeHtml(f.roomCode) + '" data-fr-mode="' + escapeHtml(f.roomMode || '') + '" style="padding:5px 9px;font-size:11px">🎮 Войти</button>' : '') +
+                    '<button type="button" class="sg-btn" data-open-prof="#' + f.uid + '" style="padding:5px 8px;font-size:11px">🎄</button>' +
+                    '<button type="button" class="sg-btn" data-fr-del="' + f.uid + '" style="padding:5px 8px;font-size:11px;color:#fca5a5">✕</button>' +
+                  '</div>' +
+                '</div>';
+              }
+              html += '</div>';
+            }
+          }
+          openNewYearModal('👥 Друзья и приглашения', html);
+          bindTabs();
+          const fl = nyModalBody.querySelector('#btnFrLogin');
+          if (fl) fl.addEventListener('click', () => { closeNewYearModal(); openAuthModal(); });
+          const cpy = nyModalBody.querySelector('#btnCopyMyId');
+          if (cpy && u && u.uid) cpy.addEventListener('click', () => {
+            if (navigator.clipboard) navigator.clipboard.writeText('#' + u.uid).catch(() => {});
+            showToast('Скопирован твой ID: #' + u.uid);
+          });
+          const addBtn = nyModalBody.querySelector('#btnAddFriend');
+          const inp = nyModalBody.querySelector('#inpAddFriend');
+          if (addBtn && inp) addBtn.addEventListener('click', async () => {
+            const target = inp.value.trim();
+            if (!target) return;
+            try {
+              const r = await fetch(getCloudApi() + '/api/friends/add', { method: 'POST', headers: getCloudHeaders(), body: JSON.stringify({ target }) });
+              const j = await r.json();
+              if (r.ok && j.ok) { showToast('✅ Друг ' + j.friend.nick + ' добавлен!'); openSocialHub('friends'); }
+              else showToast((j && j.error) || 'Игрок не найден');
+            } catch (_) { showToast('Нет связи с сервером'); }
+          });
+          nyModalBody.querySelectorAll('[data-fr-join]').forEach((b) => b.addEventListener('click', () => {
+            closeNewYearModal();
+            joinRoomByCodeQuick(b.getAttribute('data-fr-join'), b.getAttribute('data-fr-mode'));
+          }));
+          nyModalBody.querySelectorAll('[data-fr-del]').forEach((b) => b.addEventListener('click', async () => {
+            try {
+              await fetch(getCloudApi() + '/api/friends/remove', { method: 'POST', headers: getCloudHeaders(), body: JSON.stringify({ uid: Number(b.getAttribute('data-fr-del')) }) });
+              openSocialHub('friends');
+            } catch (_) {}
+          }));
+          nyModalBody.querySelectorAll('[data-open-prof]').forEach((el) => el.addEventListener('click', () => openPublicProfile(el.getAttribute('data-open-prof'))));
+          return;
+        }
+
+        if (t === 'clans') {
+          const u = window.SchrebaAuth && window.SchrebaAuth.getCurrentUser();
+          let clans = [];
+          let myTag = profile.clanTag || '';
+          try {
+            const res = await fetch(getCloudApi() + '/api/clans', { headers: getCloudHeaders() });
+            const j = await res.json();
+            if (res.ok && j && j.ok) {
+              clans = j.clans || [];
+              myTag = j.myTag || '';
+              if (profile.clanTag !== myTag) { profile.clanTag = myTag; saveProgress(); }
+            }
+          } catch (_) {}
+          let html = tabBar;
+          if (!u) {
+            html += '<div style="padding:10px;border-radius:10px;background:rgba(168,85,247,0.14);margin-bottom:10px;font-size:12px;color:#e9d5ff">Войди в аккаунт, чтобы создать свой клан или вступить в существующий.</div>';
+          } else if (myTag) {
+            html += '<div style="display:flex;align-items:center;justify-content:space-between;padding:9px 11px;border-radius:11px;background:rgba(34,197,94,0.16);border:1px solid rgba(74,222,128,0.45);margin-bottom:10px">' +
+              '<span style="font-size:13px;font-weight:800;color:#bbf7d0">Твой клан: [' + escapeHtml(myTag) + ']</span>' +
+              '<button type="button" id="btnLeaveClan" class="sg-btn" style="padding:5px 10px;font-size:11.5px;color:#fca5a5">Покинуть</button></div>';
+          } else {
+            html += '<div style="padding:10px;border-radius:12px;background:rgba(255,255,255,0.04);border:1px solid rgba(192,132,252,0.25);margin-bottom:10px">' +
+              '<div style="font-size:11.5px;font-weight:800;color:#d8b4fe;margin-bottom:6px">СОЗДАТЬ СЕЗОННЫЙ КЛАН</div>' +
+              '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
+                '<input id="inpClanName" class="sg-input" maxlength="20" placeholder="Название клана" style="flex:2 1 140px;min-height:36px;font-size:13px" />' +
+                '<input id="inpClanTag" class="sg-input" maxlength="5" placeholder="ТЕГ" style="flex:1 1 70px;min-height:36px;font-size:13px;text-transform:uppercase" />' +
+                '<button type="button" id="btnCreateClan" class="sg-btn sg-btn-primary" style="min-height:36px;padding:0 12px;font-size:12px">Создать</button>' +
+              '</div></div>';
+          }
+          if (!clans.length) {
+            html += '<div style="text-align:center;color:#94a3b8;padding:14px;font-size:12.5px">Кланов пока нет — создай первый клан сезона!</div>';
+          } else {
+            html += '<div style="display:grid;gap:7px">';
+            clans.forEach((c, idx) => {
+              const isMine = myTag && c.tag === myTag;
+              html += '<div style="padding:9px 11px;border-radius:11px;background:rgba(255,255,255,0.05);border:1px solid ' + (isMine ? 'rgba(74,222,128,0.55)' : 'rgba(192,132,252,0.22)') + '">' +
+                '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px">' +
+                  '<div><strong style="color:#fde047">#' + (idx + 1) + ' ' + escapeHtml(c.emblem || '⚡') + ' [' + escapeHtml(c.tag) + '] ' + escapeHtml(c.name) + '</strong>' +
+                  '<div style="font-size:11px;color:#c4b5fd">Участников: ' + c.memberCount + '/20 · Рейтинг: <strong style="color:#fff">' + c.rating + '</strong></div></div>' +
+                  (u && !isMine ? '<button type="button" class="sg-btn sg-btn-primary" data-join-clan="' + escapeHtml(c.tag) + '" style="padding:5px 10px;font-size:11.5px">Вступить</button>' : '') +
+                '</div>' +
+                '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px">' +
+                  (c.members || []).slice(0, 6).map((m) =>
+                    '<span data-open-prof="#' + m.uid + '" style="cursor:pointer;padding:2px 7px;border-radius:99px;background:rgba(168,85,247,0.18);font-size:10.5px;color:#e9d5ff">' + escapeHtml(m.nick) + '</span>'
+                  ).join('') +
+                '</div></div>';
+            });
+            html += '</div>';
+          }
+          openNewYearModal('🛡️ Сезонные кланы', html);
+          bindTabs();
+          const cBtn = nyModalBody.querySelector('#btnCreateClan');
+          if (cBtn) cBtn.addEventListener('click', async () => {
+            const name = (nyModalBody.querySelector('#inpClanName').value || '').trim();
+            const tag = (nyModalBody.querySelector('#inpClanTag').value || '').trim();
+            try {
+              const r = await fetch(getCloudApi() + '/api/clans/create', { method: 'POST', headers: getCloudHeaders(), body: JSON.stringify({ name, tag, emblem: '⚡' }) });
+              const j = await r.json();
+              if (r.ok && j.ok) {
+                profile.clanTag = j.clan.tag;
+                progress.stats.inClan = 1;
+                saveProgress();
+                showToast('🛡️ Клан [' + j.clan.tag + '] создан!');
+                openSocialHub('clans');
+              } else showToast((j && j.error) || 'Ошибка создания');
+            } catch (_) { showToast('Нет связи с сервером'); }
+          });
+          const lBtn = nyModalBody.querySelector('#btnLeaveClan');
+          if (lBtn) lBtn.addEventListener('click', async () => {
+            try {
+              await fetch(getCloudApi() + '/api/clans/leave', { method: 'POST', headers: getCloudHeaders(), body: '{}' });
+              profile.clanTag = '';
+              saveProgress();
+              showToast('Вы покинули клан');
+              openSocialHub('clans');
+            } catch (_) {}
+          });
+          nyModalBody.querySelectorAll('[data-join-clan]').forEach((b) => b.addEventListener('click', async () => {
+            const tag = b.getAttribute('data-join-clan');
+            try {
+              const r = await fetch(getCloudApi() + '/api/clans/join', { method: 'POST', headers: getCloudHeaders(), body: JSON.stringify({ tag }) });
+              const j = await r.json();
+              if (r.ok && j.ok) {
+                profile.clanTag = j.clan.tag;
+                progress.stats.inClan = 1;
+                saveProgress();
+                showToast('🛡️ Ты вступил в [' + j.clan.tag + ']!');
+                openSocialHub('clans');
+              } else showToast((j && j.error) || 'Ошибка вступления');
+            } catch (_) { showToast('Нет связи с сервером'); }
+          }));
+          nyModalBody.querySelectorAll('[data-open-prof]').forEach((el) => el.addEventListener('click', () => openPublicProfile(el.getAttribute('data-open-prof'))));
         }
       }
 
@@ -12379,8 +14088,10 @@
       }
 
       function setRoomMode(m) {
-        selectedRoomMode = (m === 'coop' || m === 'free' || m === 'pvp') ? m : 'duel2d';
+        selectedRoomMode = (m === 'coop' || m === 'free' || m === 'pvp' || m === 'coop2d' || m === 'duet2v2') ? m : 'duel2d';
         if (roomModeDuel2d) roomModeDuel2d.classList.toggle('active', selectedRoomMode === 'duel2d');
+        if (roomModeCoop2d) roomModeCoop2d.classList.toggle('active', selectedRoomMode === 'coop2d');
+        if (roomModeDuet2v2) roomModeDuet2v2.classList.toggle('active', selectedRoomMode === 'duet2v2');
         if (roomModePvp) roomModePvp.classList.toggle('active', selectedRoomMode === 'pvp');
         if (roomModeCoop) roomModeCoop.classList.toggle('active', selectedRoomMode === 'coop');
         if (roomModeFree) roomModeFree.classList.toggle('active', selectedRoomMode === 'free');
@@ -12402,7 +14113,17 @@
       if (roomsCloseBtn) roomsCloseBtn.addEventListener('click', closeRoomsModal);
       if (roomsModal) roomsModal.addEventListener('click', (e) => { if (e.target === roomsModal) closeRoomsModal(); });
       if (roomModeDuel2d) roomModeDuel2d.addEventListener('click', () => setRoomMode('duel2d'));
+      if (roomModeCoop2d) roomModeCoop2d.addEventListener('click', () => setRoomMode('coop2d'));
+      if (roomModeDuet2v2) roomModeDuet2v2.addEventListener('click', () => setRoomMode('duet2v2'));
       if (roomModePvp) roomModePvp.addEventListener('click', () => setRoomMode('pvp'));
+      document.querySelectorAll('[data-mutator]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const k = btn.getAttribute('data-mutator');
+          selectedRoomMutators[k] = !selectedRoomMutators[k];
+          btn.classList.toggle('active', selectedRoomMutators[k]);
+          playSfx('click');
+        });
+      });
       if (roomModeCoop) roomModeCoop.addEventListener('click', () => setRoomMode('coop'));
       if (roomModeFree) roomModeFree.addEventListener('click', () => setRoomMode('free'));
       if (roomVisPublic) roomVisPublic.addEventListener('click', () => setRoomVisibility(true));
@@ -12437,12 +14158,12 @@
         btnStartHostRoom.addEventListener('click', () => {
           const nick = syncRoomNick();
           const code = generatedRoomCode || String(1000 + Math.floor(Math.random() * 9000));
-          if (selectedRoomMode === 'duel2d') {
-            startOnlineDuel2D('host', code, nick, selectedRoomPublic);
+          if (is2DRoomMode(selectedRoomMode)) {
+            startOnlineDuel2D('host', code, nick, selectedRoomPublic, selectedRoomMode, selectedRoomMutators);
             return;
           }
           const pubFlag = selectedRoomPublic ? '1' : '0';
-          window.location.href = './open-world.html?v=10&mp=host&code=' + encodeURIComponent(code) + '&mode=' + encodeURIComponent(selectedRoomMode) + '&pub=' + pubFlag + '&nick=' + encodeURIComponent(nick);
+          window.location.href = './open-world.html?v=12&mp=host&code=' + encodeURIComponent(code) + '&mode=' + encodeURIComponent(selectedRoomMode) + '&pub=' + pubFlag + '&nick=' + encodeURIComponent(nick);
         });
       }
 
@@ -12458,16 +14179,16 @@
             const res = await fetch(ROOMS_API_BASE + '/api/room/info?code=' + encodeURIComponent(code));
             if (res.ok) {
               const info = await res.json();
-              if (info && info.room && info.room.mode === 'duel2d') {
-                startOnlineDuel2D('join', code, nick, !!info.room.isPublic);
+              if (info && info.room && is2DRoomMode(info.room.mode)) {
+                startOnlineDuel2D('join', code, nick, !!info.room.isPublic, info.room.mode, info.room.mutators);
                 return;
               }
             }
           } catch (_) {}
-          if (selectedRoomMode === 'duel2d') {
-            startOnlineDuel2D('join', code, nick, false);
+          if (is2DRoomMode(selectedRoomMode)) {
+            startOnlineDuel2D('join', code, nick, false, selectedRoomMode, selectedRoomMutators);
           } else {
-            window.location.href = './open-world.html?v=10&mp=join&code=' + encodeURIComponent(code) + '&nick=' + encodeURIComponent(nick);
+            window.location.href = './open-world.html?v=12&mp=join&code=' + encodeURIComponent(code) + '&nick=' + encodeURIComponent(nick);
           }
         });
       }

@@ -403,6 +403,95 @@
     </div>
   </div>
 
-  <script src="./open-world.bundle.js"></script>
+
+  <!-- Quick Emotes Bar for 3D Multiplayer Rooms (#10) -->
+  <style>
+    .ow-emote-bar {
+      position: fixed; right: 14px; top: 68px; z-index: 22;
+      display: none; flex-direction: column; gap: 6px; align-items: flex-end;
+    }
+    .ow-emote-bar.show { display: flex; }
+    .ow-emote-row {
+      display: flex; gap: 5px; background: rgba(14, 6, 28, 0.85);
+      border: 1px solid rgba(192, 132, 252, 0.45); border-radius: 999px;
+      padding: 5px 8px; backdrop-filter: blur(8px);
+    }
+    .ow-emote-btn {
+      border: 0; background: rgba(255,255,255,0.08); color: #fff;
+      width: 32px; height: 32px; border-radius: 50%; cursor: pointer;
+      font-size: 15px; font-weight: 900; display: inline-flex; align-items: center; justify-content: center;
+    }
+    .ow-emote-btn:hover { background: rgba(168,85,247,0.45); transform: scale(1.1); }
+    .ow-emote-feed {
+      display: flex; flex-direction: column; gap: 5px; align-items: flex-end; pointer-events: none;
+    }
+    .ow-emote-pop {
+      padding: 5px 11px; border-radius: 999px; background: rgba(20, 8, 38, 0.9);
+      border: 1px solid #fde047; color: #fff; font-size: 13px; font-weight: 800;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.45); animation: owEmoteIn 0.2s ease;
+    }
+    @keyframes owEmoteIn { from { opacity: 0; transform: translateY(8px) scale(0.9); } to { opacity: 1; transform: none; } }
+  </style>
+  <div class="ow-emote-bar" id="owEmoteBar">
+    <div class="ow-emote-row">
+      <button type="button" class="ow-emote-btn" data-ow-em="😎">😎</button>
+      <button type="button" class="ow-emote-btn" data-ow-em="🔥">🔥</button>
+      <button type="button" class="ow-emote-btn" data-ow-em="☕">☕</button>
+      <button type="button" class="ow-emote-btn" data-ow-em="💀">💀</button>
+      <button type="button" class="ow-emote-btn" data-ow-em="GG" style="font-size:11px">GG</button>
+      <button type="button" class="ow-emote-btn" data-ow-em="🎄">🎄</button>
+    </div>
+    <div class="ow-emote-feed" id="owEmoteFeed"></div>
+  </div>
+  <script>
+  (function(){
+    const q = new URLSearchParams(location.search);
+    const code = (q.get('code') || '').replace(/\D/g, '').slice(0, 4);
+    const nick = (q.get('nick') || 'Игрок').slice(0, 16);
+    if (!q.get('mp') || code.length !== 4) return;
+    const API = 'https://schreba-game-m27u.onrender.com';
+    const bar = document.getElementById('owEmoteBar');
+    const feed = document.getElementById('owEmoteFeed');
+    if (bar) bar.classList.add('show');
+    const seen = new Set();
+    let lastTs = Date.now() - 1000;
+    function showPop(who, em) {
+      if (!feed) return;
+      const el = document.createElement('div');
+      el.className = 'ow-emote-pop';
+      el.textContent = who + ': ' + em;
+      feed.appendChild(el);
+      setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 2800);
+    }
+    document.querySelectorAll('[data-ow-em]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const em = b.getAttribute('data-ow-em');
+        showPop(nick, em);
+        fetch(API + '/api/room/emote', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code, nick, emote: em })
+        }).catch(() => {});
+      });
+    });
+    setInterval(async () => {
+      try {
+        const r = await fetch(API + '/api/room/emote?code=' + encodeURIComponent(code) + '&since=' + lastTs);
+        if (!r.ok) return;
+        const j = await r.json();
+        if (j && j.ok && Array.isArray(j.emotes)) {
+          for (const it of j.emotes) {
+            if (!it || seen.has(it.id)) continue;
+            seen.add(it.id);
+            if (it.ts > lastTs) lastTs = it.ts;
+            if (it.nick !== nick) showPop(it.nick, it.emote);
+          }
+        }
+      } catch (_) {}
+    }, 1300);
+  })();
+  </script>
+
+  <script src="./open-world.bundle.js?v=10"></script>
 </body>
 </html>

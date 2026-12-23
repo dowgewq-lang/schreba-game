@@ -84,7 +84,7 @@
     }
   ];
 
-  const ACHIEVEMENT_TOTAL = 16;
+  const ACHIEVEMENT_TOTAL = 35;
 
   const gameFrame = document.getElementById('gameFrame');
   const stageShell = document.getElementById('stageShell');
@@ -542,7 +542,7 @@
     const el = document.getElementById(id);
     if (el) {
       el.addEventListener('click', () => {
-        gameFrame.src = './game/schreba-game.html?v=1.0-r11#rooms';
+        gameFrame.src = './game/schreba-game.html?v=1.0-r12#rooms';
         scrollToStageAndFocus();
       });
     }

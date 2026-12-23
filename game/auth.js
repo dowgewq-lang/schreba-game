@@ -506,11 +506,70 @@
     }
   }, 1500);
 
+  function getToken() {
+    const session = safeReadJson(SESSION_KEY, null);
+    return (session && session.token) ? String(session.token) : '';
+  }
+
+  function pingPresence(roomCode, roomMode) {
+    const api = getApiBase();
+    const token = getToken();
+    if (!api || !token) return;
+    fetch(api + '/api/presence', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + token
+      },
+      body: JSON.stringify({ roomCode: roomCode || '', roomMode: roomMode || '' })
+    }).catch(() => {});
+  }
+
+  function exportBackupCode() {
+    try {
+      const payload = {
+        v: 1,
+        progress: readActiveProgress(),
+        openWorld: readActiveOpenWorld(),
+        ts: Date.now()
+      };
+      return 'SCHREBA1:' + btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function importBackupCode(code) {
+    try {
+      const raw = String(code || '').trim();
+      if (!raw.startsWith('SCHREBA1:')) return { ok: false, error: 'Неверный формат кода переноса' };
+      const parsed = JSON.parse(decodeURIComponent(escape(atob(raw.slice(9)))));
+      if (!parsed || typeof parsed !== 'object' || !parsed.progress) {
+        return { ok: false, error: 'Код повреждён или пуст' };
+      }
+      safeWriteJson(PROGRESS_KEY, parsed.progress);
+      if (parsed.openWorld) safeWriteJson(OPENWORLD_KEY, parsed.openWorld);
+      syncCurrentProgress();
+      return { ok: true };
+    } catch (_) {
+      return { ok: false, error: 'Не удалось расшифровать код переноса' };
+    }
+  }
+
+  setInterval(() => {
+    try { pingPresence('', ''); } catch (_) {}
+  }, 25000);
+
   global.SchrebaAuth = {
     register,
     login,
     logout,
     getCurrentUser,
+    getToken,
+    getApiBase,
+    pingPresence,
+    exportBackupCode,
+    importBackupCode,
     setLocalVerified,
     syncCurrentProgress,
     listLocalAccounts,
